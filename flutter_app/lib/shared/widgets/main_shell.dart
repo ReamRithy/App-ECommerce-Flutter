@@ -4,47 +4,24 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../features/wishlist/presentation/providers/wishlist_provider.dart';
 
-class MainShell extends ConsumerWidget {
-  final Widget child;
+class MainShell extends StatelessWidget {
+  final StatefulNavigationShell navigationShell;
 
-  const MainShell({super.key, required this.child});
+  const MainShell({super.key, required this.navigationShell});
 
-  int _calculateSelectedIndex(BuildContext context) {
-    final String location = GoRouterState.of(context).uri.path;
-    if (location.startsWith('/catalog') || location.startsWith('/menu')) return 1;
-    if (location.startsWith('/scan')) return 2;
-    if (location.startsWith('/wishlist') || location.startsWith('/favorites')) return 3;
-    if (location.startsWith('/profile') || location.startsWith('/account')) return 4;
-    return 0; // Home
-  }
-
-  void _onItemTapped(int index, BuildContext context) {
-    switch (index) {
-      case 0:
-        context.go('/');
-        break;
-      case 1:
-        context.go('/catalog');
-        break;
-      case 2:
-        context.go('/scan');
-        break;
-      case 3:
-        context.go('/wishlist');
-        break;
-      case 4:
-        context.go('/profile');
-        break;
-    }
+  void _onItemTapped(int index) {
+    navigationShell.goBranch(
+      index,
+      initialLocation: index == navigationShell.currentIndex,
+    );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final selectedIndex = _calculateSelectedIndex(context);
-    final wishlist = ref.watch(wishlistProvider);
+  Widget build(BuildContext context) {
+    final selectedIndex = navigationShell.currentIndex;
 
     return Scaffold(
-      body: child,
+      body: navigationShell,
       bottomNavigationBar: Container(
         color: Colors.white,
         child: SafeArea(
@@ -60,7 +37,7 @@ class MainShell extends ConsumerWidget {
                     label: 'ទំព័រដើម',
                     activeIcon: Icons.home_rounded,
                     inactiveIcon: Icons.home_outlined,
-                    onTap: () => _onItemTapped(0, context),
+                    onTap: () => _onItemTapped(0),
                   ),
                 ),
                 Expanded(
@@ -70,7 +47,7 @@ class MainShell extends ConsumerWidget {
                     label: 'មុខម្ហូប',
                     activeIcon: Icons.restaurant_menu_rounded,
                     inactiveIcon: Icons.restaurant_menu_outlined,
-                    onTap: () => _onItemTapped(1, context),
+                    onTap: () => _onItemTapped(1),
                   ),
                 ),
                 // Center Scan to Find Product
@@ -81,20 +58,27 @@ class MainShell extends ConsumerWidget {
                     label: 'ស្កេន',
                     activeIcon: Icons.qr_code_scanner_rounded,
                     inactiveIcon: Icons.qr_code_scanner_outlined,
-                    onTap: () => _onItemTapped(2, context),
+                    onTap: () => _onItemTapped(2),
                   ),
                 ),
-                // Wishlist (ចូលចិត្ត)
+                // Wishlist (ចូលចិត្ត) - isolated Consumer so badge updates don't rebuild all tabs
                 Expanded(
-                  child: _NavBarItem(
-                    index: 3,
-                    selectedIndex: selectedIndex,
-                    label: 'ចូលចិត្ត',
-                    activeIcon: Icons.favorite_rounded,
-                    inactiveIcon: Icons.favorite_outline_rounded,
-                    badgeCount: wishlist.length,
-                    badgeColor: Colors.red.shade600,
-                    onTap: () => _onItemTapped(3, context),
+                  child: Consumer(
+                    builder: (context, ref, _) {
+                      final wishlistCount = ref.watch(
+                        wishlistProvider.select((list) => list.length),
+                      );
+                      return _NavBarItem(
+                        index: 3,
+                        selectedIndex: selectedIndex,
+                        label: 'ចូលចិត្ត',
+                        activeIcon: Icons.favorite_rounded,
+                        inactiveIcon: Icons.favorite_outline_rounded,
+                        badgeCount: wishlistCount,
+                        badgeColor: Colors.red.shade600,
+                        onTap: () => _onItemTapped(3),
+                      );
+                    },
                   ),
                 ),
                 Expanded(
@@ -104,7 +88,7 @@ class MainShell extends ConsumerWidget {
                     label: 'គណនី',
                     activeIcon: Icons.person_rounded,
                     inactiveIcon: Icons.person_outline_rounded,
-                    onTap: () => _onItemTapped(4, context),
+                    onTap: () => _onItemTapped(4),
                   ),
                 ),
               ],

@@ -72,6 +72,8 @@ class ProductCard extends ConsumerWidget {
                       imageUrl: product.primaryImage,
                       fit: BoxFit.cover,
                       width: double.infinity,
+                      memCacheWidth: 420,
+                      fadeInDuration: const Duration(milliseconds: 120),
                       placeholder: (context, url) => Container(
                         color: const Color(0xFFF8FAFC),
                         child: const Center(

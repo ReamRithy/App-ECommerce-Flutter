@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/core/theme/app_theme.dart';
@@ -15,53 +17,37 @@ class CatalogScreen extends ConsumerStatefulWidget {
 
 class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String val) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) {
+        ref.read(productSearchQueryProvider.notifier).setQuery(val);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(productsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
-    final cartState = ref.watch(cartProvider);
     final selectedCatId = ref.watch(selectedCategoryIdProvider);
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
       appBar: AppBar(
         title: const Text('បញ្ជីមុខម្ហូប'),
-        actions: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.shopping_bag_outlined),
-                onPressed: () => context.push('/cart'),
-              ),
-              if (cartState.totalItemCount > 0)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(
-                      color: AppTheme.secondaryColor,
-                      shape: BoxShape.circle,
-                    ),
-                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                    child: Text(
-                      '${cartState.totalItemCount}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(width: 4),
+        actions: const [
+          _CatalogCartButton(),
+          SizedBox(width: 4),
         ],
       ),
       body: Column(
@@ -90,21 +76,22 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                   borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.5),
                 ),
                 prefixIcon: const Icon(Icons.search, color: Color(0xFF64748B)),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, color: Color(0xFF64748B)),
-                        onPressed: () {
-                          _searchController.clear();
-                          ref.read(productSearchQueryProvider.notifier).clear();
-                          setState(() {});
-                        },
-                      )
-                    : null,
+                suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _searchController,
+                  builder: (context, value, _) {
+                    if (value.text.isEmpty) return const SizedBox.shrink();
+                    return IconButton(
+                      icon: const Icon(Icons.clear, color: Color(0xFF64748B)),
+                      onPressed: () {
+                        _searchDebounce?.cancel();
+                        _searchController.clear();
+                        ref.read(productSearchQueryProvider.notifier).clear();
+                      },
+                    );
+                  },
+                ),
               ),
-              onChanged: (val) {
-                ref.read(productSearchQueryProvider.notifier).setQuery(val);
-                setState(() {});
-              },
+              onChanged: _onSearchChanged,
             ),
           ),
 
@@ -192,10 +179,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                         const SizedBox(height: 12),
                         ElevatedButton(
                           onPressed: () {
+                            _searchDebounce?.cancel();
                             _searchController.clear();
                             ref.read(productSearchQueryProvider.notifier).clear();
                             ref.read(selectedCategoryIdProvider.notifier).select('all');
-                            setState(() {});
                           },
                           child: const Text('បង្ហាញទាំងអស់'),
                         ),
@@ -206,9 +193,12 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
 
                 return RefreshIndicator(
                   onRefresh: () async {
+                    ref.read(catalogRepositoryProvider).clearCache();
                     ref.invalidate(productsProvider);
+                    ref.invalidate(categoriesProvider);
                   },
                   child: GridView.builder(
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     padding: const EdgeInsets.all(16),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
@@ -227,6 +217,47 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CatalogCartButton extends ConsumerWidget {
+  const _CatalogCartButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final totalItemCount = ref.watch(cartProvider.select((c) => c.totalItemCount));
+
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.shopping_bag_outlined),
+          onPressed: () => context.push('/cart'),
+        ),
+        if (totalItemCount > 0)
+          Positioned(
+            right: 8,
+            top: 8,
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: const BoxDecoration(
+                color: AppTheme.secondaryColor,
+                shape: BoxShape.circle,
+              ),
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              child: Text(
+                '$totalItemCount',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

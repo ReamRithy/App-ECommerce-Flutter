@@ -6,7 +6,6 @@
 [![State Management](https://img.shields.io/badge/Riverpod-3.5-blue)](https://riverpod.dev)
 [![Backend](https://img.shields.io/badge/Render-Hosted%20API-46E3B7?logo=render&logoColor=white)](https://e-restaurant-uk4w.onrender.com/api)
 [![Database](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)](https://mongodb.com)
-[![Web Admin](https://img.shields.io/badge/Vercel-Admin%20Portal-black?logo=vercel&logoColor=white)](https://e-restaurant-virid.vercel.app/admin/menu)
 [![Payment](https://img.shields.io/badge/NBC%20Bakong-KHQR-red)](https://bakong.nbc.org.kh)
 
 ---
@@ -20,7 +19,6 @@
 ### 🌐 ដំណភ្ជាប់សំខាន់ៗ (Live Links & Endpoints)
 * 🐙 **GitHub Repository:** [https://github.com/Vatana007/App-ECommerce-Flutter.git](https://github.com/Vatana007/App-ECommerce-Flutter.git)
 * ☁️ **Live Cloud Backend API:** `https://e-restaurant-uk4w.onrender.com/api`
-* 🖥️ **Web Admin Portal (Vercel):** [https://e-restaurant-virid.vercel.app/admin/menu](https://e-restaurant-virid.vercel.app/admin/menu)
 * 📡 **Health Check:** `https://e-restaurant-uk4w.onrender.com/api/health`
 
 ---
@@ -46,15 +44,7 @@
 ### 💵 ៤. ប្រព័ន្ធរូបិយប័ណ្ណទ្វេ (Dual Currency: USD $ & KHR ៛)
 - បង្ហាញតម្លៃជា ២ ប្រភេទក្នុងពេលតែមួយ (ដុល្លារ `$ ` និង រៀល `៛`) តាមអត្រាប្តូរប្រាក់ស្តង់ដារ `1 USD = 4,100 KHR`។
 
-### 👑 ៥. ផ្ទាំងគ្រប់គ្រងហាងរួមតែមួយ (All-in-One Admin Portal)
-- មិនចាំបាច់ដំឡើង App ផ្សេងទេ Admin អាចគ្រប់គ្រងហាងផ្ទាល់ក្នុង Flutter App នេះតែម្តង៖
-  - 📊 **ផ្ទាំងស្ថិតិ (Dashboard):** ចំណូលសរុប ចំនួន Order និងមុខម្ហូប។
-  - 📋 **គ្រប់គ្រងការកុម្ម៉ង់ (Order Management):** ប្តូរស្ថានភាព `pending`, `preparing`, `delivering`, `delivered` ដោយចុចតែ ១ ប៊ូតុង។
-  - 🍲 **គ្រប់គ្រងម្ហូប និងតម្លៃ (Catalog & Stock):** កែប្រែតម្លៃ បិទ/បើកស្តុក និងកំណត់មុខម្ហូបពិសេស។
-  - ⚙️ **ការកំណត់ហាង (Settings):** បិទ/បើកហាងផ្ទាល់ កំណត់ថ្លៃដឹក និងអត្រាប្តូរប្រាក់។
-  - **គណនី Admin Demo:** `admin@phumyeung.com` / `admin123` (មានប៊ូតុង Fill ស្វ័យប្រវត្តិ)។
-
-### 🇰🇭 ៦. អក្សរខ្មែរស្រស់ស្អាត (Typography)
+### 🇰🇭 ៥. អក្សរខ្មែរស្រស់ស្អាត (Typography)
 - ប្រើប្រាស់ពុម្ពអក្សរផ្លូវការ **Kantumruy Pro** ពី Google Fonts ដែលធានាការបង្ហាញតួអក្សរខ្មែរបានស្អាត និងត្រឹមត្រូវគ្រប់ទំហំអេក្រង់។
 
 ---
@@ -80,8 +70,7 @@ Project-Final/
 │   │   │   ├── checkout/           # Delivery address, payment options
 │   │   │   ├── orders/             # Order tracking timeline & history
 │   │   │   ├── product_detail/     # Dish details, spice levels, add-to-cart
-│   │   │   ├── profile/            # Customer profile & Admin Portal shortcut
-│   │   │   ├── admin/              # Live Admin Management Portal
+│   │   │   ├── profile/            # Customer profile & store info
 │   │   │   └── scan/               # QR Code scanner
 │   │   └── shared/
 │   │       ├── models/money.dart   # Dual Currency Helper ($ & ៛)

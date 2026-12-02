@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/core/theme/app_theme.dart';
@@ -46,6 +47,7 @@ class WishlistScreen extends ConsumerWidget {
               ),
             )
           : ListView.separated(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(500),
               padding: const EdgeInsets.all(16),
               itemCount: wishlist.length,
               separatorBuilder: (context, index) => const Divider(height: 24),
@@ -65,6 +67,19 @@ class WishlistScreen extends ConsumerWidget {
                           width: 80,
                           height: 80,
                           fit: BoxFit.cover,
+                          memCacheWidth: 220,
+                          fadeInDuration: const Duration(milliseconds: 120),
+                          placeholder: (_, _) => Container(
+                            width: 80,
+                            height: 80,
+                            color: Colors.grey.shade100,
+                          ),
+                          errorWidget: (_, _, _) => Container(
+                            width: 80,
+                            height: 80,
+                            color: AppTheme.primarySubtle,
+                            child: const Icon(Icons.restaurant, color: AppTheme.primaryColor),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 14),

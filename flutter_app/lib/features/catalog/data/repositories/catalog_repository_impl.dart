@@ -8,6 +8,56 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
   CatalogRepositoryImpl(this.remoteDataSource);
 
+  static const Duration _cacheTtl = Duration(minutes: 2);
+
+  List<Product>? _cachedAllProducts;
+  DateTime? _allProductsFetchedAt;
+  Future<List<Product>>? _inFlightAllProducts;
+
+  List<Category>? _cachedCategories;
+  DateTime? _categoriesFetchedAt;
+  Future<List<Category>>? _inFlightCategories;
+
+  final Map<String, Product> _cachedProductById = {};
+
+  bool _isFresh(DateTime? fetchedAt) =>
+      fetchedAt != null && DateTime.now().difference(fetchedAt) < _cacheTtl;
+
+  @override
+  void clearCache() {
+    _cachedAllProducts = null;
+    _allProductsFetchedAt = null;
+    _cachedCategories = null;
+    _categoriesFetchedAt = null;
+    _cachedProductById.clear();
+  }
+
+  List<Product> _filterProducts(
+    List<Product> source, {
+    int limit = 50,
+    String? categoryId,
+    String? search,
+    bool? featured,
+  }) {
+    Iterable<Product> result = source;
+    if (categoryId != null && categoryId.isNotEmpty && categoryId != 'all') {
+      result = result.where((p) => p.categoryId == categoryId);
+    }
+    if (search != null && search.isNotEmpty) {
+      final q = search.toLowerCase();
+      result = result.where(
+        (p) =>
+            p.name.toLowerCase().contains(q) ||
+            p.nameKm.toLowerCase().contains(q) ||
+            p.nameEn.toLowerCase().contains(q),
+      );
+    }
+    if (featured != null) {
+      result = result.where((p) => p.isFeatured == featured);
+    }
+    return result.take(limit).toList();
+  }
+
   static final List<Category> _defaultCategories = [
     const Category(id: 'all', nameKm: 'ទាំងអស់', nameEn: 'All Dishes', icon: 'utensils'),
     const Category(id: 'specials', nameKm: 'មុខម្ហូបពិសេស', nameEn: 'Chef Specials', icon: 'sparkles'),
@@ -110,6 +160,40 @@ class CatalogRepositoryImpl implements CatalogRepository {
     ),
   ];
 
+  Future<List<Product>> _loadAllRemoteOrFallback() async {
+    if (_cachedAllProducts != null && _isFresh(_allProductsFetchedAt)) {
+      return _cachedAllProducts!;
+    }
+    if (_inFlightAllProducts != null) {
+      return _inFlightAllProducts!;
+    }
+
+    final future = () async {
+      try {
+        final dtos = await remoteDataSource.fetchProducts(limit: 100);
+        if (dtos.isNotEmpty) {
+          final entities = dtos.map((dto) => dto.toEntity()).toList();
+          _cachedAllProducts = entities;
+          _allProductsFetchedAt = DateTime.now();
+          for (final p in entities) {
+            _cachedProductById[p.id] = p;
+          }
+          return entities;
+        }
+      } catch (_) {
+        // Fallback
+      }
+      return _mockFallbackDishes;
+    }();
+
+    _inFlightAllProducts = future;
+    try {
+      return await future;
+    } finally {
+      _inFlightAllProducts = null;
+    }
+  }
+
   @override
   Future<List<Product>> getProducts({
     int limit = 50,
@@ -118,6 +202,17 @@ class CatalogRepositoryImpl implements CatalogRepository {
     String? search,
     bool? featured,
   }) async {
+    if (cursor == null && limit <= 100) {
+      final all = await _loadAllRemoteOrFallback();
+      return _filterProducts(
+        all,
+        limit: limit,
+        categoryId: categoryId,
+        search: search,
+        featured: featured,
+      );
+    }
+
     try {
       final dtos = await remoteDataSource.fetchProducts(
         limit: limit,
@@ -133,27 +228,27 @@ class CatalogRepositoryImpl implements CatalogRepository {
       // Fallback
     }
 
-    var list = _mockFallbackDishes;
-    if (categoryId != null && categoryId.isNotEmpty && categoryId != 'all') {
-      list = list.where((p) => p.categoryId == categoryId).toList();
-    }
-    if (search != null && search.isNotEmpty) {
-      list = list.where((p) =>
-          p.name.toLowerCase().contains(search.toLowerCase()) ||
-          p.nameKm.toLowerCase().contains(search.toLowerCase()) ||
-          p.nameEn.toLowerCase().contains(search.toLowerCase())).toList();
-    }
-    if (featured != null) {
-      list = list.where((p) => p.isFeatured == featured).toList();
-    }
-    return list;
+    return _filterProducts(
+      _mockFallbackDishes,
+      limit: limit,
+      categoryId: categoryId,
+      search: search,
+      featured: featured,
+    );
   }
 
   @override
   Future<Product> getProductDetail(String id) async {
+    final cached = _cachedProductById[id];
+    if (cached != null && _isFresh(_allProductsFetchedAt)) {
+      return cached;
+    }
+
     try {
       final dto = await remoteDataSource.fetchProductDetail(id);
-      return dto.toEntity();
+      final entity = dto.toEntity();
+      _cachedProductById[id] = entity;
+      return entity;
     } catch (_) {
       return _mockFallbackDishes.firstWhere(
         (p) => p.id == id,
@@ -164,17 +259,36 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
   @override
   Future<List<Category>> getCategories() async {
-    try {
-      final categories = await remoteDataSource.fetchCategories();
-      if (categories.isNotEmpty) {
-        return [
-          const Category(id: 'all', nameKm: 'ទាំងអស់', nameEn: 'All Dishes', icon: 'utensils'),
-          ...categories,
-        ];
-      }
-    } catch (_) {
-      // Fallback
+    if (_cachedCategories != null && _isFresh(_categoriesFetchedAt)) {
+      return _cachedCategories!;
     }
-    return _defaultCategories;
+    if (_inFlightCategories != null) {
+      return _inFlightCategories!;
+    }
+
+    final future = () async {
+      try {
+        final categories = await remoteDataSource.fetchCategories();
+        if (categories.isNotEmpty) {
+          final all = [
+            const Category(id: 'all', nameKm: 'ទាំងអស់', nameEn: 'All Dishes', icon: 'utensils'),
+            ...categories,
+          ];
+          _cachedCategories = all;
+          _categoriesFetchedAt = DateTime.now();
+          return all;
+        }
+      } catch (_) {
+        // Fallback
+      }
+      return _defaultCategories;
+    }();
+
+    _inFlightCategories = future;
+    try {
+      return await future;
+    } finally {
+      _inFlightCategories = null;
+    }
   }
 }

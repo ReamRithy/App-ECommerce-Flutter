@@ -28,9 +28,9 @@ final dioProvider = Provider<Dio>((ref) {
     AuthInterceptor(storageService),
     if (config.enableLogging)
       LogInterceptor(
-        requestBody: true,
-        responseBody: true,
-        requestHeader: true,
+        requestBody: false,
+        responseBody: false,
+        requestHeader: false,
         responseHeader: false,
       ),
   ]);

@@ -101,17 +101,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      CircleAvatar(
-                        backgroundColor: Colors.white.withValues(alpha: 0.85),
-                        child: IconButton(
-                          icon: const Icon(Icons.share_outlined, color: Colors.black87),
-                          onPressed: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('បានចម្លងតំណភ្ជាប់មុខម្ហូប')),
-                            );
-                          },
-                        ),
-                      ),
+                      const _DetailCartButton(),
                       const SizedBox(width: 12),
                     ],
                     flexibleSpace: FlexibleSpaceBar(
@@ -337,17 +327,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                                 ? null
                                 : () {
                                     cartNotifier.addToCart(product, quantity: _quantity);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text('បានបញ្ចូល ${product.displayName} x$_quantity ទៅក្នុងកន្ត្រក'),
-                                        duration: const Duration(seconds: 2),
-                                        action: SnackBarAction(
-                                          label: 'មើលកន្ត្រក',
-                                          textColor: Colors.yellow,
-                                          onPressed: () => context.push('/cart'),
-                                        ),
-                                      ),
-                                    );
                                   },
                             icon: const Icon(Icons.add_shopping_cart, size: 20),
                             label: const Text(
@@ -365,6 +344,58 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+class _DetailCartButton extends ConsumerWidget {
+  const _DetailCartButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final totalItemCount = ref.watch(cartProvider.select((c) => c.totalItemCount));
+
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        CircleAvatar(
+          backgroundColor: Colors.white.withValues(alpha: 0.85),
+          child: IconButton(
+            icon: const Icon(Icons.shopping_bag_outlined, color: Colors.black87),
+            tooltip: 'កន្ត្រកទំនិញ',
+            onPressed: () => context.push('/cart'),
+          ),
+        ),
+        if (totalItemCount > 0)
+          Positioned(
+            right: -2,
+            top: -2,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                child: Center(
+                  child: Text(
+                    totalItemCount > 99 ? '99+' : '$totalItemCount',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

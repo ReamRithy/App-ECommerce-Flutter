@@ -19,7 +19,21 @@ abstract class CatalogRemoteDataSource {
 class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   final Dio dio;
 
+  /// Remembers if `/products` is unavailable so subsequent calls hit `/dishes`
+  /// immediately without paying a failed 404 round-trip on every request.
+  static bool _preferDishesEndpoint = false;
+
   CatalogRemoteDataSourceImpl(this.dio);
+
+  Future<List<ProductDto>> _getListFromEndpoint(
+    String path,
+    Map<String, dynamic> queryParams,
+  ) async {
+    final response = await dio.get(path, queryParameters: queryParams);
+    final data = response.data;
+    final List list = data['data'] ?? [];
+    return list.map((json) => ProductDto.fromJson(json)).toList();
+  }
 
   @override
   Future<List<ProductDto>> fetchProducts({
@@ -38,21 +52,21 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     if (search != null && search.isNotEmpty) queryParams['search'] = search;
     if (featured != null) queryParams['featured'] = featured;
 
+    final primaryPath = _preferDishesEndpoint ? '/dishes' : '/products';
+    final fallbackPath = _preferDishesEndpoint ? '/products' : '/dishes';
+
     try {
-      final response = await dio.get('/products', queryParameters: queryParams);
-      final data = response.data;
-      final List list = data['data'] ?? [];
-      if (list.isNotEmpty) {
-        return list.map((json) => ProductDto.fromJson(json)).toList();
-      }
+      final list = await _getListFromEndpoint(primaryPath, queryParams);
+      if (list.isNotEmpty) return list;
     } catch (_) {}
 
-    // Fallback to /dishes (compatible with hosted Render cloud backend)
+    // Fallback (compatible with hosted Render cloud backend)
     try {
-      final response = await dio.get('/dishes', queryParameters: queryParams);
-      final data = response.data;
-      final List list = data['data'] ?? [];
-      return list.map((json) => ProductDto.fromJson(json)).toList();
+      final list = await _getListFromEndpoint(fallbackPath, queryParams);
+      if (list.isNotEmpty && fallbackPath == '/dishes') {
+        _preferDishesEndpoint = true;
+      }
+      return list;
     } catch (_) {
       return [];
     }
@@ -60,11 +74,17 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
 
   @override
   Future<ProductDto> fetchProductDetail(String id) async {
+    final primaryPath = _preferDishesEndpoint ? '/dishes/$id' : '/products/$id';
+    final fallbackPath = _preferDishesEndpoint ? '/products/$id' : '/dishes/$id';
+
     try {
-      final response = await dio.get('/products/$id');
+      final response = await dio.get(primaryPath);
       return ProductDto.fromJson(response.data['data']);
     } catch (_) {
-      final response = await dio.get('/dishes/$id');
+      final response = await dio.get(fallbackPath);
+      if (!_preferDishesEndpoint) {
+        _preferDishesEndpoint = true;
+      }
       return ProductDto.fromJson(response.data['data']);
     }
   }

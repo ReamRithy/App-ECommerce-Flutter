@@ -13,4 +13,6 @@ abstract class CatalogRepository {
   Future<Product> getProductDetail(String id);
 
   Future<List<Category>> getCategories();
+
+  void clearCache() {}
 }

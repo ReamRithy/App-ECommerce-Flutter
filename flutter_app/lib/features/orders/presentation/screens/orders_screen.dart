@@ -178,7 +178,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 ),
                 if (orders.isNotEmpty)
                   TextButton(
-                    onPressed: () => context.push('/catalog'),
+                    onPressed: () => context.go('/catalog'),
                     child: const Text('កុម្ម៉ង់បន្ថែម +'),
                   ),
               ],

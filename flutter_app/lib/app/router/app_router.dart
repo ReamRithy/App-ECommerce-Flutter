@@ -1,9 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../features/admin/presentation/screens/admin_dashboard_screen.dart';
-import '../../features/admin/presentation/screens/admin_dishes_screen.dart';
-import '../../features/admin/presentation/screens/admin_orders_screen.dart';
-import '../../features/admin/presentation/screens/admin_settings_screen.dart';
 import '../../features/auth/presentation/screens/auth_screen.dart';
 import '../../features/cart/presentation/screens/cart_screen.dart';
 import '../../features/catalog/presentation/screens/catalog_screen.dart';
@@ -23,34 +19,54 @@ import '../../shared/widgets/main_shell.dart';
 final appRouter = GoRouter(
   initialLocation: '/',
   routes: [
-    // ShellRoute with BottomNavigationBar (Home, Catalog, Scan, Wishlist, Profile)
-    ShellRoute(
-      builder: (context, state, child) => MainShell(child: child),
-      routes: [
-        GoRoute(
-          path: '/',
-          name: 'home',
-          builder: (context, state) => const HomeScreen(),
+    // StatefulShellRoute preserves all 5 tab states and scroll positions via IndexedStack
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
+      branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/',
+              name: 'home',
+              builder: (context, state) => const HomeScreen(),
+            ),
+          ],
         ),
-        GoRoute(
-          path: '/catalog',
-          name: 'catalog',
-          builder: (context, state) => const CatalogScreen(),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/catalog',
+              name: 'catalog',
+              builder: (context, state) => const CatalogScreen(),
+            ),
+          ],
         ),
-        GoRoute(
-          path: '/scan',
-          name: 'scan',
-          builder: (context, state) => const ProductScanScreen(),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/scan',
+              name: 'scan',
+              builder: (context, state) => const ProductScanScreen(),
+            ),
+          ],
         ),
-        GoRoute(
-          path: '/wishlist',
-          name: 'wishlist',
-          builder: (context, state) => const WishlistScreen(),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/wishlist',
+              name: 'wishlist',
+              builder: (context, state) => const WishlistScreen(),
+            ),
+          ],
         ),
-        GoRoute(
-          path: '/profile',
-          name: 'profile',
-          builder: (context, state) => const ProfileScreen(),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/profile',
+              name: 'profile',
+              builder: (context, state) => const ProfileScreen(),
+            ),
+          ],
         ),
       ],
     ),
@@ -96,28 +112,6 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/register',
       redirect: (context, state) => '/auth?mode=register',
-    ),
-
-    // Admin Portal Routes (All-in-One)
-    GoRoute(
-      path: '/admin/dashboard',
-      name: 'admin_dashboard',
-      builder: (context, state) => const AdminDashboardScreen(),
-    ),
-    GoRoute(
-      path: '/admin/orders',
-      name: 'admin_orders',
-      builder: (context, state) => const AdminOrdersScreen(),
-    ),
-    GoRoute(
-      path: '/admin/dishes',
-      name: 'admin_dishes',
-      builder: (context, state) => const AdminDishesScreen(),
-    ),
-    GoRoute(
-      path: '/admin/settings',
-      name: 'admin_settings',
-      builder: (context, state) => const AdminSettingsScreen(),
     ),
 
     // Fullscreen Feature Routes
