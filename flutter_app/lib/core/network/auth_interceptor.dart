@@ -20,8 +20,9 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    if (err.response?.statusCode == 401) {
-      // Token expired or invalid
+    final hasAuthHeader = err.requestOptions.headers['Authorization'] != null;
+    if (err.response?.statusCode == 401 && hasAuthHeader) {
+      // Only clear stored credentials when an authenticated token was rejected
       _storageService.clearAuth();
     }
     return handler.next(err);

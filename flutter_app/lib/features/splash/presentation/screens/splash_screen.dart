@@ -44,8 +44,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       if (!mounted) return;
       ref.read(customerAuthProvider);
       ref.read(categoriesProvider);
-      ref.read(featuredDishesProvider);
-      ref.read(productsProvider);
+      ref.read(allProductsProvider);
       ref.read(ordersProvider);
     });
 

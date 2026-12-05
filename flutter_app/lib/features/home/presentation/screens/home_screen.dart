@@ -62,9 +62,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           color: _kAccentOrange,
           onRefresh: () async {
             ref.read(catalogRepositoryProvider).clearCache();
-            ref.invalidate(productsProvider);
+            ref.invalidate(allProductsProvider);
             ref.invalidate(categoriesProvider);
-            ref.invalidate(featuredDishesProvider);
           },
           child: CustomScrollView(
             scrollCacheExtent: const ScrollCacheExtent.pixels(600),
@@ -233,7 +232,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               style: ElevatedButton.styleFrom(backgroundColor: _kAccentOrange),
                               onPressed: () {
                                 ref.read(catalogRepositoryProvider).clearCache();
-                                ref.invalidate(productsProvider);
+                                ref.invalidate(allProductsProvider);
                               },
                               icon: const Icon(Icons.refresh_rounded),
                               label: const Text('ព្យាយាមម្តងទៀត'),
@@ -1029,13 +1028,7 @@ class _ReferenceDishCard extends ConsumerWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.045),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
+          border: Border.all(color: const Color(0xFFECEEF2)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

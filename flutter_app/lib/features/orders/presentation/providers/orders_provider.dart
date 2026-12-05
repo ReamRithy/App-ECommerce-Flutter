@@ -1,11 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
+import 'package:flutter_app/features/auth/presentation/providers/customer_auth_provider.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 
 class OrdersNotifier extends Notifier<List<OrderEntity>> {
   @override
   List<OrderEntity> build() {
-    _fetchOrders();
+    final isAuthenticated = ref.watch(
+      customerAuthProvider.select((s) => s.isAuthenticated),
+    );
+    if (isAuthenticated) {
+      _fetchOrders();
+    }
     return [];
   }
 
@@ -32,29 +38,22 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
   }
 
   Future<void> _fetchOrders() async {
-    try {
-      final dio = ref.read(dioProvider);
-      try {
-        final myRes = await dio.get('/orders/my-orders');
-        if (myRes.statusCode == 200) {
-          final List raw = myRes.data['data'] ?? [];
-          state = raw.map((json) => OrderEntity.fromJson(json)).toList();
-          return;
-        }
-      } catch (_) {
-        // Fallback to general orders if unauthenticated
-      }
+    final isAuthenticated = ref.read(customerAuthProvider).isAuthenticated;
+    if (!isAuthenticated) return;
 
-      final response = await dio.get('/orders');
-      if (response.statusCode == 200) {
-        final List raw = response.data['data'] ?? [];
-        final orders = raw.map((json) => OrderEntity.fromJson(json)).toList();
-        if (orders.isNotEmpty) {
-          state = orders;
-        }
+    try {
+      final storage = ref.read(secureStorageServiceProvider);
+      final token = await storage.getAuthToken();
+      if (token == null || token.isEmpty) return;
+
+      final dio = ref.read(dioProvider);
+      final myRes = await dio.get('/orders/my-orders');
+      if (myRes.statusCode == 200) {
+        final List raw = myRes.data['data'] ?? [];
+        state = raw.map((json) => OrderEntity.fromJson(json)).toList();
       }
     } catch (_) {
-      // Use fallback if offline
+      // Keep existing local orders cleanly when offline
     }
   }
 

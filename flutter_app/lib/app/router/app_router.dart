@@ -16,6 +16,117 @@ import '../../features/splash/presentation/screens/splash_screen.dart';
 import '../../features/wishlist/presentation/screens/wishlist_screen.dart';
 import '../../shared/widgets/main_shell.dart';
 
+CustomTransitionPage<void> _smoothSlidePage(
+  GoRouterState state,
+  Widget child,
+) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: const Duration(milliseconds: 230),
+    reverseTransitionDuration: const Duration(milliseconds: 190),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: Tween<double>(begin: 0.0, end: 1.0).animate(curved),
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.06, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _SmoothBranchStack extends StatefulWidget {
+  final int currentIndex;
+  final List<Widget> children;
+
+  const _SmoothBranchStack({
+    required this.currentIndex,
+    required this.children,
+  });
+
+  @override
+  State<_SmoothBranchStack> createState() => _SmoothBranchStackState();
+}
+
+class _SmoothBranchStackState extends State<_SmoothBranchStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fadeAnimation;
+  double _slideDirection = 1.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 210),
+      value: 1.0,
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _SmoothBranchStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentIndex != widget.currentIndex) {
+      _slideDirection = widget.currentIndex >= oldWidget.currentIndex ? 1.0 : -1.0;
+      _controller.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stack = IndexedStack(
+      index: widget.currentIndex,
+      children: List.generate(widget.children.length, (index) {
+        final isActive = index == widget.currentIndex;
+        return Offstage(
+          offstage: !isActive,
+          child: TickerMode(
+            enabled: isActive,
+            child: RepaintBoundary(child: widget.children[index]),
+          ),
+        );
+      }),
+    );
+
+    return AnimatedBuilder(
+      animation: _fadeAnimation,
+      builder: (context, child) {
+        final t = _fadeAnimation.value;
+        final dx = (1.0 - t) * 14.0 * _slideDirection;
+        return Opacity(
+          opacity: 0.72 + (0.28 * t),
+          child: Transform.translate(
+            offset: Offset(dx, 0),
+            child: child,
+          ),
+        );
+      },
+      child: stack,
+    );
+  }
+}
+
 final appRouter = GoRouter(
   initialLocation: '/splash',
   routes: [
@@ -24,9 +135,16 @@ final appRouter = GoRouter(
       name: 'splash',
       builder: (context, state) => const SplashScreen(),
     ),
-    // StatefulShellRoute preserves all 5 tab states and scroll positions via IndexedStack
-    StatefulShellRoute.indexedStack(
-      builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
+    // StatefulShellRoute preserves all tab states while fading smoothly between branches
+    StatefulShellRoute(
+      navigatorContainerBuilder: (context, navigationShell, children) {
+        return _SmoothBranchStack(
+          currentIndex: navigationShell.currentIndex,
+          children: children,
+        );
+      },
+      builder: (context, state, navigationShell) =>
+          MainShell(navigationShell: navigationShell),
       branches: [
         StatefulShellBranch(
           routes: [
@@ -67,11 +185,12 @@ final appRouter = GoRouter(
       ],
     ),
 
-    // Track order alias & routes (Track order accessible from Profile)
+    // Track order alias & routes
     GoRoute(
       path: '/orders',
       name: 'orders',
-      builder: (context, state) => const OrdersScreen(),
+      pageBuilder: (context, state) =>
+          _smoothSlidePage(state, const OrdersScreen()),
     ),
     GoRoute(
       path: '/track-order',
@@ -80,25 +199,26 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/cart',
       name: 'cart',
-      builder: (context, state) => const CartScreen(),
+      pageBuilder: (context, state) =>
+          _smoothSlidePage(state, const CartScreen()),
     ),
     GoRoute(
       path: '/menu',
       redirect: (context, state) => '/catalog',
     ),
 
-    // Customer Auth Routes (Same as Web Auth)
+    // Customer Auth Routes
     GoRoute(
       path: '/auth',
       name: 'auth',
-      builder: (context, state) {
+      pageBuilder: (context, state) {
         final modeParam = state.uri.queryParameters['mode'];
         final initialMode = modeParam == 'register'
             ? AuthMode.register
             : modeParam == 'verify'
                 ? AuthMode.verify
                 : AuthMode.login;
-        return AuthScreen(initialMode: initialMode);
+        return _smoothSlidePage(state, AuthScreen(initialMode: initialMode));
       },
     ),
     GoRoute(
@@ -110,42 +230,43 @@ final appRouter = GoRouter(
       redirect: (context, state) => '/auth?mode=register',
     ),
 
-    // Fullscreen Feature Routes
+    // Fullscreen Feature Routes with smooth slide+fade transitions
     GoRoute(
       path: '/product/:id',
       name: 'product_detail',
-      builder: (context, state) {
+      pageBuilder: (context, state) {
         final id = state.pathParameters['id'] ?? '';
-        return ProductDetailScreen(productId: id);
+        return _smoothSlidePage(state, ProductDetailScreen(productId: id));
       },
     ),
     GoRoute(
       path: '/checkout',
       name: 'checkout',
-      builder: (context, state) => const CheckoutScreen(),
+      pageBuilder: (context, state) =>
+          _smoothSlidePage(state, const CheckoutScreen()),
     ),
     GoRoute(
       path: '/khqr-payment',
       name: 'khqr_payment',
-      builder: (context, state) {
+      pageBuilder: (context, state) {
         final order = state.extra as OrderEntity;
-        return KhqrPaymentScreen(order: order);
+        return _smoothSlidePage(state, KhqrPaymentScreen(order: order));
       },
     ),
     GoRoute(
       path: '/order-success/:id',
       name: 'order_success',
-      builder: (context, state) {
+      pageBuilder: (context, state) {
         final id = state.pathParameters['id'] ?? '';
-        return OrderSuccessScreen(orderId: id);
+        return _smoothSlidePage(state, OrderSuccessScreen(orderId: id));
       },
     ),
     GoRoute(
       path: '/order-detail/:id',
       name: 'order_detail',
-      builder: (context, state) {
+      pageBuilder: (context, state) {
         final id = state.pathParameters['id'] ?? '';
-        return OrderDetailScreen(orderId: id);
+        return _smoothSlidePage(state, OrderDetailScreen(orderId: id));
       },
     ),
   ],

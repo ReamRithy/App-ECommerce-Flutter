@@ -241,6 +241,24 @@ class CatalogRepositoryImpl implements CatalogRepository {
   }
 
   @override
+  Product? getCachedProductById(String id) {
+    final direct = _cachedProductById[id];
+    if (direct != null) return direct;
+
+    final all = _cachedAllProducts;
+    if (all != null) {
+      for (final p in all) {
+        if (p.id == id) return p;
+      }
+    }
+
+    for (final p in _mockFallbackDishes) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  @override
   Future<Product> getProductDetail(String id) async {
     final cached = _cachedProductById[id];
     if (cached != null && _isFresh(_allProductsFetchedAt)) {
