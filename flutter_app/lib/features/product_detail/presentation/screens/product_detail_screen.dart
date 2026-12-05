@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
@@ -27,35 +28,29 @@ class ProductDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
-  int _quantity = 1;
-  int _selectedImageIndex = 0;
+  final ValueNotifier<int> _quantityNotifier = ValueNotifier<int>(1);
+  final ValueNotifier<int> _selectedImageIndexNotifier = ValueNotifier<int>(0);
 
-  String _categoryNameKm(String categoryId) {
-    switch (categoryId.toLowerCase()) {
-      case 'specials':
-        return 'ម្ហូបពិសេស';
-      case 'duck-goose':
-        return 'ទា និង ក្ងាន';
-      case 'chicken':
-        return 'មាន់ស្រែ';
-      case 'pork':
-        return 'សាច់ជ្រូក';
-      case 'beef':
-        return 'សាច់គោ';
-      case 'eel-frog':
-        return 'អន្ទង់ និង កង្កែប';
-      case 'fish-crab':
-        return 'ត្រី និង ក្តាម';
-      case 'seafood':
-        return 'គ្រឿងសមុទ្រ';
-      case 'soups':
-        return 'សម្ល និង ស៊ុប';
-      case 'beverages':
-        return 'ភេសជ្ជៈ';
-      default:
-        return 'ម្ហូបខ្មែរ';
-    }
+  @override
+  void dispose() {
+    _quantityNotifier.dispose();
+    _selectedImageIndexNotifier.dispose();
+    super.dispose();
   }
+
+  String _categoryNameKm(String categoryId) => switch (categoryId.toLowerCase()) {
+        'specials' => 'ម្ហូបពិសេស',
+        'duck-goose' => 'ទា និង ក្ងាន',
+        'chicken' => 'មាន់ស្រែ',
+        'pork' => 'សាច់ជ្រូក',
+        'beef' => 'សាច់គោ',
+        'eel-frog' => 'អន្ទង់ និង កង្កែប',
+        'fish-crab' => 'ត្រី និង ក្តាម',
+        'seafood' => 'គ្រឿងសមុទ្រ',
+        'soups' => 'សម្ល និង ស៊ុប',
+        'beverages' => 'ភេសជ្ជៈ',
+        _ => 'ម្ហូបខ្មែរ',
+      };
 
   String _formatReviewCount(int count) {
     if (count >= 1000) {
@@ -135,10 +130,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
         ),
         data: (product) {
           final gallery = _resolveGalleryImages(product);
-          final safeIndex = _selectedImageIndex.clamp(0, gallery.length - 1);
-          final activeImage = gallery[safeIndex];
           final unitMoney = Money(amount: product.price);
-          final totalMoney = Money(amount: product.price * _quantity);
 
           return Stack(
             children: [
@@ -156,18 +148,20 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       Consumer(
                         builder: (context, ref, _) {
                           final isFavorite = ref.watch(
-                            wishlistProvider.select(
-                              (list) => list.any((p) => p.id == product.id),
-                            ),
+                            wishlistIdsProvider
+                                .select((ids) => ids.contains(product.id)),
                           );
                           return _CircleHeaderAction(
                             icon: isFavorite
                                 ? Icons.favorite_rounded
                                 : Icons.favorite_border_rounded,
                             iconColor: isFavorite ? Colors.red : _kTextDark,
-                            onTap: () => ref
-                                .read(wishlistProvider.notifier)
-                                .toggleWishlist(product),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(wishlistProvider.notifier)
+                                  .toggleWishlist(product);
+                            },
                           );
                         },
                       ),
@@ -176,71 +170,83 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       const SizedBox(width: 14),
                     ],
                     flexibleSpace: FlexibleSpaceBar(
-                      background: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          CachedNetworkImage(
-                            imageUrl: activeImage,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 900,
-                            fadeInDuration: const Duration(milliseconds: 120),
-                            placeholder: (_, _) =>
-                                const ColoredBox(color: _kSurfaceMuted),
-                            errorWidget: (_, _, _) => Container(
-                              color: _kSurfaceMuted,
-                              child: const Icon(Icons.restaurant,
-                                  color: _kTextMuted, size: 64),
-                            ),
-                          ),
-                          // Subtle top gradient for crisp button visibility
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            height: 100,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withValues(alpha: 0.22),
-                                    Colors.transparent,
-                                  ],
+                      background: ValueListenableBuilder<int>(
+                        valueListenable: _selectedImageIndexNotifier,
+                        builder: (_, selectedIndex, _) {
+                          final safeIndex =
+                              selectedIndex.clamp(0, gallery.length - 1);
+                          final activeImage = gallery[safeIndex];
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              CachedNetworkImage(
+                                imageUrl: activeImage,
+                                fit: BoxFit.cover,
+                                memCacheWidth: 900,
+                                memCacheHeight: 900,
+                                fadeInDuration:
+                                    const Duration(milliseconds: 120),
+                                placeholder: (_, _) =>
+                                    const ColoredBox(color: _kSurfaceMuted),
+                                errorWidget: (_, _, _) => Container(
+                                  color: _kSurfaceMuted,
+                                  child: const Icon(Icons.restaurant,
+                                      color: _kTextMuted, size: 64),
                                 ),
                               ),
-                            ),
-                          ),
-                          if (gallery.length > 1)
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 34,
-                              child: Center(
-                                child: _GalleryThumbnailStrip(
-                                  images: gallery,
-                                  selectedIndex: safeIndex,
-                                  onSelect: (idx) =>
-                                      setState(() => _selectedImageIndex = idx),
+                              // Subtle top gradient for crisp button visibility
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                height: 100,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.black.withValues(alpha: 0.22),
+                                        Colors.transparent,
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          // Rounded Top Sheet Overlap Curve
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: -1,
-                            height: 24,
-                            child: Container(
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(28),
+                              if (gallery.length > 1)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 34,
+                                  child: Center(
+                                    child: _GalleryThumbnailStrip(
+                                      images: gallery,
+                                      selectedIndex: safeIndex,
+                                      onSelect: (idx) {
+                                        HapticFeedback.selectionClick();
+                                        _selectedImageIndexNotifier.value = idx;
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              // Rounded Top Sheet Overlap Curve
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: -1,
+                                height: 24,
+                                child: Container(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular(28),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                        ],
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -497,6 +503,8 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                                     'assets/images/phum_yeung_logo.jpg',
                                     width: 56,
                                     height: 56,
+                                    cacheWidth: 168,
+                                    cacheHeight: 168,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, _, _) => Container(
                                       width: 56,
@@ -586,105 +594,18 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                 ],
               ),
 
-              // 3. Sticky Bottom Action Bar (- 1 + Pill & Orange Add Item Pill)
+              // 3. Sticky Bottom Action Bar (rebuilds ONLY this bar on quantity change)
               Positioned(
                 bottom: 0,
                 left: 0,
                 right: 0,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: const Border(top: BorderSide(color: _kBorderLight)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.05),
-                        blurRadius: 16,
-                        offset: const Offset(0, -4),
-                      ),
-                    ],
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: _kSurfaceMuted,
-                            borderRadius: BorderRadius.circular(30),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _QuantityCircleButton(
-                                icon: Icons.remove_rounded,
-                                backgroundColor: Colors.white,
-                                iconColor:
-                                    _quantity > 1 ? _kTextDark : _kTextMuted,
-                                onTap: _quantity > 1
-                                    ? () => setState(() => _quantity--)
-                                    : null,
-                              ),
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 14),
-                                child: Text(
-                                  '$_quantity',
-                                  style: const TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: _kTextDark,
-                                  ),
-                                ),
-                              ),
-                              _QuantityCircleButton(
-                                icon: Icons.add_rounded,
-                                backgroundColor: _kDetailOrange,
-                                iconColor: Colors.white,
-                                onTap: () => setState(() => _quantity++),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: SizedBox(
-                            height: 50,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _kDetailOrange,
-                                foregroundColor: Colors.white,
-                                disabledBackgroundColor: Colors.grey.shade300,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(30),
-                                ),
-                              ),
-                              onPressed: product.isOutOfStock
-                                  ? null
-                                  : () {
-                                      cartNotifier.addToCart(product,
-                                          quantity: _quantity);
-                                    },
-                              child: Text(
-                                product.isOutOfStock
-                                    ? 'អស់ស្តុក'
-                                    : 'បន្ថែមមុខម្ហូប  •  ${totalMoney.format(targetCurrency: Currency.usd)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                child: _ProductStickyActionBar(
+                  quantityNotifier: _quantityNotifier,
+                  product: product,
+                  onAddToCart: (qty) {
+                    HapticFeedback.lightImpact();
+                    cartNotifier.addToCart(product, quantity: qty);
+                  },
                 ),
               ),
             ],
@@ -781,6 +702,7 @@ class _GalleryThumbnailStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return Container(
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
@@ -794,7 +716,10 @@ class _GalleryThumbnailStrip extends StatelessWidget {
           return GestureDetector(
             onTap: () => onSelect(index),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
+              curve: Curves.easeOutCubic,
               margin: EdgeInsets.only(
                   right: index < images.length.clamp(1, 5) - 1 ? 6 : 0),
               width: 44,
@@ -814,6 +739,7 @@ class _GalleryThumbnailStrip extends StatelessWidget {
                   imageUrl: images[index],
                   fit: BoxFit.cover,
                   memCacheWidth: 140,
+                  memCacheHeight: 140,
                   errorWidget: (_, _, _) => Container(
                     color: Colors.white24,
                     child: const Icon(Icons.restaurant,
@@ -958,6 +884,124 @@ class _DetailCartButton extends ConsumerWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _ProductStickyActionBar extends StatelessWidget {
+  final ValueNotifier<int> quantityNotifier;
+  final Product product;
+  final ValueChanged<int> onAddToCart;
+
+  const _ProductStickyActionBar({
+    required this.quantityNotifier,
+    required this.product,
+    required this.onAddToCart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: _kBorderLight)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: ValueListenableBuilder<int>(
+          valueListenable: quantityNotifier,
+          builder: (_, quantity, _) {
+            final totalMoney = Money(amount: product.price * quantity);
+            return Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: _kSurfaceMuted,
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _QuantityCircleButton(
+                        icon: Icons.remove_rounded,
+                        backgroundColor: Colors.white,
+                        iconColor: quantity > 1 ? _kTextDark : _kTextMuted,
+                        onTap: quantity > 1
+                            ? () {
+                                HapticFeedback.selectionClick();
+                                quantityNotifier.value = quantity - 1;
+                              }
+                            : null,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Text(
+                          '$quantity',
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: _kTextDark,
+                          ),
+                        ),
+                      ),
+                      _QuantityCircleButton(
+                        icon: Icons.add_rounded,
+                        backgroundColor: _kDetailOrange,
+                        iconColor: Colors.white,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          quantityNotifier.value = quantity + 1;
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 50,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _kDetailOrange,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: Colors.grey.shade300,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30),
+                        ),
+                      ),
+                      onPressed: product.isOutOfStock
+                          ? null
+                          : () => onAddToCart(quantity),
+                      child: Text(
+                        product.isOutOfStock
+                            ? 'អស់ស្តុក'
+                            : 'បន្ថែមមុខម្ហូប  •  ${totalMoney.format(targetCurrency: Currency.usd)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

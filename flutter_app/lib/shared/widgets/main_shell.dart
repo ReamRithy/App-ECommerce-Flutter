@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/wishlist/presentation/providers/wishlist_provider.dart';
@@ -139,6 +140,7 @@ class _NavBarItemState extends State<_NavBarItem> {
     final bool isSelected = widget.index == widget.selectedIndex;
     final Color iconColor = isSelected ? _activeOrange : _inactiveGrey;
     final Color labelColor = isSelected ? _activeOrange : _inactiveGrey;
+    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -146,11 +148,14 @@ class _NavBarItemState extends State<_NavBarItem> {
       onTapCancel: () => setState(() => _isPressed = false),
       onTap: () {
         setState(() => _isPressed = false);
+        HapticFeedback.selectionClick();
         widget.onTap();
       },
       child: AnimatedScale(
         scale: _isPressed ? 0.90 : 1.0,
-        duration: const Duration(milliseconds: 110),
+        duration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 110),
         curve: Curves.easeOutCubic,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -164,7 +169,9 @@ class _NavBarItemState extends State<_NavBarItem> {
                   // Color strictly on icon itself (zero background fill)
                   AnimatedScale(
                     scale: isSelected ? 1.1 : 1.0,
-                    duration: const Duration(milliseconds: 220),
+                    duration: disableAnimations
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
                     curve: Curves.easeOutBack,
                     child: Icon(
                       isSelected ? widget.activeIcon : widget.inactiveIcon,
@@ -209,7 +216,9 @@ class _NavBarItemState extends State<_NavBarItem> {
               ),
               const SizedBox(height: 3),
               AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 180),
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
                 style: TextStyle(
                   fontFamily: 'Kantumruy Pro',

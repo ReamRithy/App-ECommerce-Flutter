@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../domain/entities/customer_user.dart';
@@ -58,15 +59,28 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
     try {
       final storage = ref.read(secureStorageServiceProvider);
       final userJson = await storage.getCustomerUser();
-      if (userJson != null && userJson.isNotEmpty) {
-        final map = jsonDecode(userJson) as Map<String, dynamic>;
-        final user = CustomerUser.fromJson(map);
-        state = state.copyWith(
-          isAuthenticated: true,
-          user: user,
-        );
-      }
-    } catch (_) {}
+      if (userJson == null || userJson.isEmpty) return;
+      final map = jsonDecode(userJson) as Map<String, dynamic>;
+      final user = CustomerUser.fromJson(map);
+      state = state.copyWith(
+        isAuthenticated: true,
+        user: user,
+      );
+    } on FormatException catch (e) {
+      if (kDebugMode) debugPrint('Failed to parse saved customer user: $e');
+    } catch (e) {
+      if (kDebugMode) debugPrint('Failed to load saved customer user: $e');
+    }
+  }
+
+  Future<void> _persistAuthenticatedUser(CustomerUser user) async {
+    final storage = ref.read(secureStorageServiceProvider);
+    final encodedUser = jsonEncode(user.toJson());
+    await Future.wait([
+      storage.saveAuthToken(user.token),
+      storage.saveUserId(user.id),
+      storage.saveCustomerUser(encodedUser),
+    ]);
   }
 
   void clearMessages() {
@@ -98,11 +112,7 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
       if (response.statusCode == 200 && data['success'] == true) {
         final userData = data['data'] as Map<String, dynamic>;
         final user = CustomerUser.fromJson(userData);
-
-        final storage = ref.read(secureStorageServiceProvider);
-        await storage.saveAuthToken(user.token);
-        await storage.saveUserId(user.id);
-        await storage.saveCustomerUser(jsonEncode(user.toJson()));
+        await _persistAuthenticatedUser(user);
 
         state = state.copyWith(
           isAuthenticated: true,
@@ -227,11 +237,7 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
       if (response.statusCode == 200 && data['success'] == true) {
         final userData = data['data'] as Map<String, dynamic>;
         final user = CustomerUser.fromJson(userData);
-
-        final storage = ref.read(secureStorageServiceProvider);
-        await storage.saveAuthToken(user.token);
-        await storage.saveUserId(user.id);
-        await storage.saveCustomerUser(jsonEncode(user.toJson()));
+        await _persistAuthenticatedUser(user);
 
         state = state.copyWith(
           isAuthenticated: true,

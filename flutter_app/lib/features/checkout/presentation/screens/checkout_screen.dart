@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/shared/models/money.dart';
@@ -64,29 +65,40 @@ class CheckoutScreen extends ConsumerWidget {
         ),
       ),
       body: !hasItems
-          ? _buildEmptyCartState(context)
+          ? const _CheckoutEmptyCartState()
           : SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // 1. Delivery / Contact Card
-                  _sectionHeader(isPickup ? 'ព័ត៌មានអ្នកទទួល' : 'អាសយដ្ឋានដឹកជញ្ជូន'),
+                  _CheckoutSectionHeader(
+                    text: isPickup ? 'ព័ត៌មានអ្នកទទួល' : 'អាសយដ្ឋានដឹកជញ្ជូន',
+                  ),
                   const SizedBox(height: 10),
-                  _buildAddressCard(context, ref, checkoutState.address, isPickup),
+                  _CheckoutAddressCard(
+                    address: checkoutState.address,
+                    isPickup: isPickup,
+                    onEdit: () => _showEditAddressSheet(
+                      context,
+                      ref,
+                      checkoutState.address,
+                    ),
+                  ),
                   const SizedBox(height: 22),
 
                   // 2. Order Items Preview Card
-                  _sectionHeader('មុខម្ហូបដែលបានជ្រើសរើស (${cartState.itemList.length})'),
+                  _CheckoutSectionHeader(
+                    text: 'មុខម្ហូបដែលបានជ្រើសរើស (${cartState.itemList.length})',
+                  ),
                   const SizedBox(height: 10),
-                  _buildItemsPreviewCard(cartState),
+                  _CheckoutItemsPreviewCard(cartState: cartState),
                   const SizedBox(height: 22),
 
                   // 3. Delivery Options
-                  _sectionHeader('ជម្រើសសេវាទទួលអាហារ'),
+                  const _CheckoutSectionHeader(text: 'ជម្រើសសេវាទទួលអាហារ'),
                   const SizedBox(height: 10),
-                  _shippingOptionTile(
-                    ref: ref,
+                  _ShippingOptionTile(
                     icon: Icons.delivery_dining_rounded,
                     option: const ShippingOption(
                       id: 'standard',
@@ -96,10 +108,13 @@ class CheckoutScreen extends ConsumerWidget {
                       estimatedTime: '30 - 45 នាទី',
                     ),
                     isSelected: checkoutState.shippingOption.id == 'standard',
+                    onSelect: (opt) {
+                      HapticFeedback.selectionClick();
+                      checkoutNotifier.selectShippingOption(opt);
+                    },
                   ),
                   const SizedBox(height: 10),
-                  _shippingOptionTile(
-                    ref: ref,
+                  _ShippingOptionTile(
                     icon: Icons.flash_on_rounded,
                     option: const ShippingOption(
                       id: 'express',
@@ -109,10 +124,13 @@ class CheckoutScreen extends ConsumerWidget {
                       estimatedTime: '15 - 25 នាទី',
                     ),
                     isSelected: checkoutState.shippingOption.id == 'express',
+                    onSelect: (opt) {
+                      HapticFeedback.selectionClick();
+                      checkoutNotifier.selectShippingOption(opt);
+                    },
                   ),
                   const SizedBox(height: 10),
-                  _shippingOptionTile(
-                    ref: ref,
+                  _ShippingOptionTile(
                     icon: Icons.storefront_rounded,
                     option: const ShippingOption(
                       id: 'pickup',
@@ -122,17 +140,21 @@ class CheckoutScreen extends ConsumerWidget {
                       estimatedTime: '15 នាទី',
                     ),
                     isSelected: isPickup,
+                    onSelect: (opt) {
+                      HapticFeedback.selectionClick();
+                      checkoutNotifier.selectShippingOption(opt);
+                    },
                   ),
                   const SizedBox(height: 22),
 
                   // 4. Payment Method (Bakong KHQR enforced by E-Restaurant backend)
-                  _sectionHeader('វិធីសាស្រ្តទូទាត់ប្រាក់'),
+                  const _CheckoutSectionHeader(text: 'វិធីសាស្រ្តទូទាត់ប្រាក់'),
                   const SizedBox(height: 10),
-                  _paymentMethodCard(),
+                  const _CheckoutPaymentMethodCard(),
                   const SizedBox(height: 22),
 
                   // 5. Cost Breakdown
-                  _sectionHeader('សង្ខេបការចំណាយ'),
+                  const _CheckoutSectionHeader(text: 'សង្ខេបការចំណាយ'),
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -143,25 +165,30 @@ class CheckoutScreen extends ConsumerWidget {
                     ),
                     child: Column(
                       children: [
-                        _summaryRow(
-                          'តម្លៃមុខម្ហូបសរុប',
-                          Money(amount: subtotal).format(targetCurrency: Currency.usd),
+                        _CheckoutSummaryRow(
+                          label: 'តម្លៃមុខម្ហូបសរុប',
+                          value: Money(amount: subtotal)
+                              .format(targetCurrency: Currency.usd),
                         ),
                         if (discount > 0) ...[
                           const SizedBox(height: 10),
-                          _summaryRow(
-                            'បញ្ចុះតម្លៃ (${cartState.promoCode})',
-                            '-${Money(amount: discount).format(targetCurrency: Currency.usd)}',
+                          _CheckoutSummaryRow(
+                            label: 'បញ្ចុះតម្លៃ (${cartState.promoCode})',
+                            value:
+                                '-${Money(amount: discount).format(targetCurrency: Currency.usd)}',
                             color: const Color(0xFF16A34A),
                           ),
                         ],
                         const SizedBox(height: 10),
-                        _summaryRow(
-                          'ថ្លៃដឹកជញ្ជូន',
-                          shippingFee == 0
+                        _CheckoutSummaryRow(
+                          label: 'ថ្លៃដឹកជញ្ជូន',
+                          value: shippingFee == 0
                               ? 'ឥតគិតថ្លៃ'
-                              : Money(amount: shippingFee).format(targetCurrency: Currency.usd),
-                          color: shippingFee == 0 ? const Color(0xFF16A34A) : _textDark,
+                              : Money(amount: shippingFee)
+                                  .format(targetCurrency: Currency.usd),
+                          color: shippingFee == 0
+                              ? const Color(0xFF16A34A)
+                              : _textDark,
                         ),
                         const Divider(height: 24, color: _borderColor),
                         Row(
@@ -206,19 +233,46 @@ class CheckoutScreen extends ConsumerWidget {
             ),
       bottomNavigationBar: !hasItems
           ? null
-          : _buildStickyBottomBar(
-              context: context,
+          : _CheckoutStickyBottomBar(
               cartState: cartState,
               checkoutState: checkoutState,
               checkoutNotifier: checkoutNotifier,
               subtotal: subtotal,
               discount: discount,
               finalTotal: finalTotal,
+              onValidationError: (msg) => _showValidationError(context, msg),
             ),
     );
   }
 
-  Widget _buildEmptyCartState(BuildContext context) {
+  void _showEditAddressSheet(
+    BuildContext context,
+    WidgetRef ref,
+    ShippingAddress current,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => _EditAddressSheet(
+        current: current,
+        onSave: (updated) {
+          ref.read(checkoutProvider.notifier).updateAddress(updated);
+          Navigator.pop(ctx);
+        },
+      ),
+    );
+  }
+}
+
+class _CheckoutEmptyCartState extends StatelessWidget {
+  const _CheckoutEmptyCartState();
+
+  @override
+  Widget build(BuildContext context) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -229,13 +283,13 @@ class CheckoutScreen extends ConsumerWidget {
               width: 76,
               height: 76,
               decoration: const BoxDecoration(
-                color: _softSurface,
+                color: CheckoutScreen._softSurface,
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.shopping_bag_outlined,
                 size: 36,
-                color: _coralOrange,
+                color: CheckoutScreen._coralOrange,
               ),
             ),
             const SizedBox(height: 16),
@@ -244,21 +298,21 @@ class CheckoutScreen extends ConsumerWidget {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
-                color: _textDark,
+                color: CheckoutScreen._textDark,
               ),
             ),
             const SizedBox(height: 6),
             const Text(
               'សូមជ្រើសរើសមុខម្ហូបជាមុនសិន មុននឹងធ្វើការបញ្ជាទិញ។',
               textAlign: TextAlign.center,
-              style: TextStyle(color: _textMuted, fontSize: 13),
+              style: TextStyle(color: CheckoutScreen._textMuted, fontSize: 13),
             ),
             const SizedBox(height: 22),
             SizedBox(
               height: 48,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _coralOrange,
+                  backgroundColor: CheckoutScreen._coralOrange,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -278,19 +332,27 @@ class CheckoutScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _buildAddressCard(
-    BuildContext context,
-    WidgetRef ref,
-    ShippingAddress address,
-    bool isPickup,
-  ) {
+class _CheckoutAddressCard extends StatelessWidget {
+  final ShippingAddress address;
+  final bool isPickup;
+  final VoidCallback onEdit;
+
+  const _CheckoutAddressCard({
+    required this.address,
+    required this.isPickup,
+    required this.onEdit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _borderColor),
+        border: Border.all(color: CheckoutScreen._borderColor),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.025),
@@ -311,7 +373,7 @@ class CheckoutScreen extends ConsumerWidget {
             ),
             child: Icon(
               isPickup ? Icons.person_pin_circle_rounded : Icons.location_on_rounded,
-              color: _coralOrange,
+              color: CheckoutScreen._coralOrange,
               size: 22,
             ),
           ),
@@ -325,7 +387,7 @@ class CheckoutScreen extends ConsumerWidget {
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 14.5,
-                    color: _textDark,
+                    color: CheckoutScreen._textDark,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -334,7 +396,7 @@ class CheckoutScreen extends ConsumerWidget {
                       ? 'មកទទួលនៅហាង Phum Yeung Restaurant'
                       : '${address.street}, ${address.city}',
                   style: const TextStyle(
-                    color: _textMuted,
+                    color: CheckoutScreen._textMuted,
                     fontSize: 12.5,
                     height: 1.35,
                   ),
@@ -344,7 +406,7 @@ class CheckoutScreen extends ConsumerWidget {
                   Text(
                     'ចំណាំ៖ ${address.note}',
                     style: const TextStyle(
-                      color: _coralOrange,
+                      color: CheckoutScreen._coralOrange,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
                     ),
@@ -354,9 +416,9 @@ class CheckoutScreen extends ConsumerWidget {
             ),
           ),
           TextButton(
-            onPressed: () => _showEditAddressSheet(context, ref, address),
+            onPressed: onEdit,
             style: TextButton.styleFrom(
-              foregroundColor: _coralOrange,
+              foregroundColor: CheckoutScreen._coralOrange,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -370,20 +432,28 @@ class CheckoutScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _buildItemsPreviewCard(CartState cartState) {
+class _CheckoutItemsPreviewCard extends StatelessWidget {
+  final CartState cartState;
+
+  const _CheckoutItemsPreviewCard({required this.cartState});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _borderColor),
+        border: Border.all(color: CheckoutScreen._borderColor),
       ),
       child: ListView.separated(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         itemCount: cartState.itemList.length,
-        separatorBuilder: (context, index) => const Divider(height: 18, color: _borderColor),
+        separatorBuilder: (_, _) =>
+            const Divider(height: 18, color: CheckoutScreen._borderColor),
         itemBuilder: (context, index) {
           final item = cartState.itemList[index];
           return Row(
@@ -397,24 +467,31 @@ class CheckoutScreen extends ConsumerWidget {
                         height: 52,
                         fit: BoxFit.cover,
                         memCacheWidth: 140,
+                        memCacheHeight: 140,
                         fadeInDuration: const Duration(milliseconds: 90),
-                        placeholder: (context, url) => Container(
+                        placeholder: (_, _) => Container(
                           width: 52,
                           height: 52,
-                          color: _softSurface,
+                          color: CheckoutScreen._softSurface,
                         ),
-                        errorWidget: (context, url, error) => Container(
+                        errorWidget: (_, _, _) => Container(
                           width: 52,
                           height: 52,
-                          color: _softSurface,
-                          child: const Icon(Icons.restaurant, color: _textMuted),
+                          color: CheckoutScreen._softSurface,
+                          child: const Icon(
+                            Icons.restaurant,
+                            color: CheckoutScreen._textMuted,
+                          ),
                         ),
                       )
                     : Container(
                         width: 52,
                         height: 52,
-                        color: _softSurface,
-                        child: const Icon(Icons.fastfood_rounded, color: _coralOrange),
+                        color: CheckoutScreen._softSurface,
+                        child: const Icon(
+                          Icons.fastfood_rounded,
+                          color: CheckoutScreen._coralOrange,
+                        ),
                       ),
               ),
               const SizedBox(width: 12),
@@ -429,14 +506,14 @@ class CheckoutScreen extends ConsumerWidget {
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 13.5,
-                        color: _textDark,
+                        color: CheckoutScreen._textDark,
                       ),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       '\$${item.product.price.toStringAsFixed(2)}  x  ${item.quantity}',
                       style: const TextStyle(
-                        color: _textMuted,
+                        color: CheckoutScreen._textMuted,
                         fontSize: 12,
                       ),
                     ),
@@ -448,7 +525,7 @@ class CheckoutScreen extends ConsumerWidget {
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 14,
-                  color: _textDark,
+                  color: CheckoutScreen._textDark,
                 ),
               ),
             ],
@@ -457,14 +534,19 @@ class CheckoutScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _paymentMethodCard() {
+class _CheckoutPaymentMethodCard extends StatelessWidget {
+  const _CheckoutPaymentMethodCard();
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFFFF8F5),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _coralOrange, width: 1.5),
+        border: Border.all(color: CheckoutScreen._coralOrange, width: 1.5),
       ),
       child: Row(
         children: [
@@ -493,12 +575,13 @@ class CheckoutScreen extends ConsumerWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
-                        color: _textDark,
+                        color: CheckoutScreen._textDark,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFEF2F2),
                         borderRadius: BorderRadius.circular(10),
@@ -517,7 +600,8 @@ class CheckoutScreen extends ConsumerWidget {
                 const SizedBox(height: 3),
                 const Text(
                   'ស្កេនទូទាត់ភ្លាមៗជាមួយ ABA, ACLEDA, Wing, Chip Mong និង Bakong',
-                  style: TextStyle(color: _textMuted, fontSize: 11.5),
+                  style: TextStyle(
+                      color: CheckoutScreen._textMuted, fontSize: 11.5),
                 ),
               ],
             ),
@@ -527,7 +611,7 @@ class CheckoutScreen extends ConsumerWidget {
             width: 22,
             height: 22,
             decoration: const BoxDecoration(
-              color: _coralOrange,
+              color: CheckoutScreen._coralOrange,
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.check_rounded, size: 14, color: Colors.white),
@@ -536,22 +620,35 @@ class CheckoutScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _buildStickyBottomBar({
-    required BuildContext context,
-    required CartState cartState,
-    required CheckoutState checkoutState,
-    required CheckoutNotifier checkoutNotifier,
-    required double subtotal,
-    required double discount,
-    required double finalTotal,
-  }) {
+class _CheckoutStickyBottomBar extends StatelessWidget {
+  final CartState cartState;
+  final CheckoutState checkoutState;
+  final CheckoutNotifier checkoutNotifier;
+  final double subtotal;
+  final double discount;
+  final double finalTotal;
+  final ValueChanged<String> onValidationError;
+
+  const _CheckoutStickyBottomBar({
+    required this.cartState,
+    required this.checkoutState,
+    required this.checkoutNotifier,
+    required this.subtotal,
+    required this.discount,
+    required this.finalTotal,
+    required this.onValidationError,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     final formattedTotal = finalTotal.toStringAsFixed(2);
 
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        border: const Border(top: BorderSide(color: _borderColor)),
+        border: const Border(top: BorderSide(color: CheckoutScreen._borderColor)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -569,7 +666,7 @@ class CheckoutScreen extends ConsumerWidget {
             height: 52,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: _coralOrange,
+                backgroundColor: CheckoutScreen._coralOrange,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -584,15 +681,15 @@ class CheckoutScreen extends ConsumerWidget {
                       final isPickup = checkoutState.shippingOption.id == 'pickup';
 
                       if (addr.name.trim().length < 2) {
-                        _showValidationError(context, 'សូមបញ្ចូលឈ្មោះអ្នកទទួលយ៉ាងតិច ២ តួអក្សរ');
+                        onValidationError('សូមបញ្ចូលឈ្មោះអ្នកទទួលយ៉ាងតិច ២ តួអក្សរ');
                         return;
                       }
                       if (phoneDigits.length < 8) {
-                        _showValidationError(context, 'សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ (យ៉ាងតិច ៨ ខ្ទង់)');
+                        onValidationError('សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ (យ៉ាងតិច ៨ ខ្ទង់)');
                         return;
                       }
                       if (!isPickup && addr.street.trim().length < 3) {
-                        _showValidationError(context, 'សូមបញ្ចូលអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានត្រឹមត្រូវ');
+                        onValidationError('សូមបញ្ចូលអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានត្រឹមត្រូវ');
                         return;
                       }
 
@@ -636,43 +733,77 @@ class CheckoutScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _sectionHeader(String text) {
+class _CheckoutSectionHeader extends StatelessWidget {
+  final String text;
+
+  const _CheckoutSectionHeader({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
     return Text(
       text,
       style: const TextStyle(
         fontSize: 15.5,
         fontWeight: FontWeight.w700,
-        color: _textDark,
+        color: CheckoutScreen._textDark,
       ),
     );
   }
+}
 
-  Widget _summaryRow(String label, String value, {Color? color}) {
+class _CheckoutSummaryRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? color;
+
+  const _CheckoutSummaryRow({
+    required this.label,
+    required this.value,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(color: _textMuted, fontSize: 13)),
+        Text(
+          label,
+          style: const TextStyle(
+              color: CheckoutScreen._textMuted, fontSize: 13),
+        ),
         Text(
           value,
           style: TextStyle(
             fontWeight: FontWeight.w600,
-            color: color ?? _textDark,
+            color: color ?? CheckoutScreen._textDark,
             fontSize: 13.5,
           ),
         ),
       ],
     );
   }
+}
 
-  Widget _shippingOptionTile({
-    required WidgetRef ref,
-    required IconData icon,
-    required ShippingOption option,
-    required bool isSelected,
-  }) {
+class _ShippingOptionTile extends StatelessWidget {
+  final IconData icon;
+  final ShippingOption option;
+  final bool isSelected;
+  final ValueChanged<ShippingOption> onSelect;
+
+  const _ShippingOptionTile({
+    required this.icon,
+    required this.option,
+    required this.isSelected,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => ref.read(checkoutProvider.notifier).selectShippingOption(option),
+      onTap: () => onSelect(option),
       borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -680,7 +811,9 @@ class CheckoutScreen extends ConsumerWidget {
           color: isSelected ? const Color(0xFFFFF8F5) : Colors.white,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSelected ? _coralOrange : _borderColor,
+            color: isSelected
+                ? CheckoutScreen._coralOrange
+                : CheckoutScreen._borderColor,
             width: isSelected ? 1.5 : 1.0,
           ),
         ),
@@ -690,12 +823,16 @@ class CheckoutScreen extends ConsumerWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: isSelected ? _coralOrange.withValues(alpha: 0.12) : _softSurface,
+                color: isSelected
+                    ? CheckoutScreen._coralOrange.withValues(alpha: 0.12)
+                    : CheckoutScreen._softSurface,
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 icon,
-                color: isSelected ? _coralOrange : _textMuted,
+                color: isSelected
+                    ? CheckoutScreen._coralOrange
+                    : CheckoutScreen._textMuted,
                 size: 20,
               ),
             ),
@@ -709,13 +846,14 @@ class CheckoutScreen extends ConsumerWidget {
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13.5,
-                      color: _textDark,
+                      color: CheckoutScreen._textDark,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     option.description,
-                    style: const TextStyle(color: _textMuted, fontSize: 11.5),
+                    style: const TextStyle(
+                        color: CheckoutScreen._textMuted, fontSize: 11.5),
                   ),
                 ],
               ),
@@ -726,33 +864,13 @@ class CheckoutScreen extends ConsumerWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 13,
-                color: option.fee == 0 ? const Color(0xFF16A34A) : _coralOrange,
+                color: option.fee == 0
+                    ? const Color(0xFF16A34A)
+                    : CheckoutScreen._coralOrange,
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  void _showEditAddressSheet(
-    BuildContext context,
-    WidgetRef ref,
-    ShippingAddress current,
-  ) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => _EditAddressSheet(
-        current: current,
-        onSave: (updated) {
-          ref.read(checkoutProvider.notifier).updateAddress(updated);
-          Navigator.pop(ctx);
-        },
       ),
     );
   }

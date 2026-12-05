@@ -28,3 +28,9 @@ class WishlistNotifier extends Notifier<List<Product>> {
 
 final wishlistProvider =
     NotifierProvider<WishlistNotifier, List<Product>>(WishlistNotifier.new);
+
+/// O(1) lookup set for favorite badges so product cards avoid repeated `.any(...)` scans.
+final wishlistIdsProvider = Provider<Set<String>>((ref) {
+  final items = ref.watch(wishlistProvider);
+  return {for (final product in items) product.id};
+});

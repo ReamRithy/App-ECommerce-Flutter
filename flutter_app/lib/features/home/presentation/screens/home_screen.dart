@@ -19,51 +19,26 @@ const Color _kBadgeGreen = Color(0xFF52B756);
 const Color _kTextPrimary = Color(0xFF1A1A1A);
 const Color _kTextSecondary = Color(0xFF8E929B);
 
-class HomeScreen extends ConsumerStatefulWidget {
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
-  ConsumerState<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends ConsumerState<HomeScreen> {
-  void _copyPromoAndGo(BuildContext context, String code) {
-    Clipboard.setData(ClipboardData(text: code));
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('🎁 បានចម្លងកូដបញ្ចុះតម្លៃ $code រួចរាល់!'),
-        backgroundColor: _kAccentOrange,
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final productsAsync = ref.watch(productsProvider);
-    final categoriesAsync = ref.watch(categoriesProvider);
-    final featuredAsync = ref.watch(featuredDishesProvider);
-    final selectedCatId = ref.watch(selectedCategoryIdProvider);
-    final userSummary = ref.watch(
-      customerAuthProvider.select((s) => (s.user?.name, s.user?.address)),
-    );
-
-    final userName = userSummary.$1;
-    final userAddr = userSummary.$2;
-    final locationText =
-        (userAddr != null && userAddr.isNotEmpty) ? userAddr : 'ភ្នំពេញ, កម្ពុជា';
-
     return Scaffold(
       backgroundColor: _kCanvasBg,
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
-          color: _kAccentOrange,
-          onRefresh: () async {
-            ref.read(catalogRepositoryProvider).clearCache();
-            ref.invalidate(allProductsProvider);
-            ref.invalidate(categoriesProvider);
+        child: Consumer(
+          builder: (context, ref, child) {
+            return RefreshIndicator(
+              color: _kAccentOrange,
+              onRefresh: () async {
+                ref.read(catalogRepositoryProvider).clearCache();
+                ref.invalidate(allProductsProvider);
+                ref.invalidate(categoriesProvider);
+              },
+              child: child!,
+            );
           },
           child: CustomScrollView(
             scrollCacheExtent: const ScrollCacheExtent.pixels(600),
@@ -75,23 +50,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. Top Location Header + Circular Avatar & Bell/Cart
-                      _TopLocationHeader(
-                        userName: userName,
-                        locationText: locationText,
-                        onProfileTap: () => context.go('/profile'),
-                        onLocationTap: () {
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('📍 ទីតាំងដឹកជញ្ជូន៖ $locationText'),
-                              backgroundColor: _kAccentOrange,
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                        onOrdersTap: () => context.push('/orders'),
-                      ),
+                      // 1. Top Location Header (watches only auth user summary)
+                      const _HomeLocationHeaderSection(),
                       const SizedBox(height: 16),
 
                       // 2. Pill Search Bar + Circular Orange Filter Button
@@ -108,19 +68,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         onAction: () => context.go('/catalog'),
                       ),
                       const SizedBox(height: 12),
-                      featuredAsync.when(
-                        loading: () => const _OfferBannerSkeleton(),
-                        error: (_, _) => _ExclusiveOffersCarousel(
-                          dishes: productsAsync.asData?.value ?? const [],
-                          onGetNow: (code) => _copyPromoAndGo(context, code),
-                        ),
-                        data: (featured) => _ExclusiveOffersCarousel(
-                          dishes: featured.isNotEmpty
-                              ? featured
-                              : (productsAsync.asData?.value ?? const []),
-                          onGetNow: (code) => _copyPromoAndGo(context, code),
-                        ),
-                      ),
+                      const _ExclusiveOffersSection(),
                       const SizedBox(height: 20),
 
                       // 4. Explore Categories Header + Pill Chips
@@ -130,19 +78,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         onAction: () => context.go('/catalog'),
                       ),
                       const SizedBox(height: 12),
-                      categoriesAsync.when(
-                        loading: () => const SizedBox(
-                          height: 46,
-                          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                        ),
-                        error: (_, _) => const SizedBox.shrink(),
-                        data: (categories) => _PillCategoriesBar(
-                          categories: categories,
-                          selectedCatId: selectedCatId,
-                          onSelect: (id) =>
-                              ref.read(selectedCategoryIdProvider.notifier).select(id),
-                        ),
-                      ),
+                      const _HomeCategoriesSection(),
                       const SizedBox(height: 22),
 
                       // 5. Popular Dishes Header + Horizontal Cards
@@ -152,41 +88,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         onAction: () => context.go('/catalog'),
                       ),
                       const SizedBox(height: 12),
-                      featuredAsync.when(
-                        loading: () => const SizedBox(
-                          height: 215,
-                          child: Center(
-                            child: CircularProgressIndicator(color: _kAccentOrange),
-                          ),
-                        ),
-                        error: (_, _) => const SizedBox.shrink(),
-                        data: (featured) {
-                          final fallbackProducts = productsAsync.asData?.value ?? const <Product>[];
-                          final popularSource = featured.isNotEmpty ? featured : fallbackProducts;
-                          if (popularSource.isEmpty) return const SizedBox.shrink();
-                          final popularList = popularSource.take(8).toList();
-                          return SizedBox(
-                            height: 218,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              scrollCacheExtent: const ScrollCacheExtent.pixels(400),
-                              itemCount: popularList.length,
-                              separatorBuilder: (_, _) => const SizedBox(width: 12),
-                              itemBuilder: (context, index) {
-                                final dish = popularList[index];
-                                return SizedBox(
-                                  width: 190,
-                                  child: _ReferenceDishCard(
-                                    product: dish,
-                                    discountLabel: index.isEven ? 'បញ្ចុះ 20%' : 'បញ្ចុះ 10%',
-                                    onTap: () => context.push('/product/${dish.id}'),
-                                  ),
-                                );
-                              },
-                            ),
-                          );
-                        },
-                      ),
+                      const _PopularDishesSection(),
                       const SizedBox(height: 22),
 
                       // 6. All Menu Dishes Header (Filtered by Selected Category Pill)
@@ -201,96 +103,238 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
 
-              // 7. Lazy 2-Column Grid using the clean Reference Dish Card
-              ...productsAsync.when(
-                loading: () => const [
-                  SliverToBoxAdapter(
-                    child: Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: CircularProgressIndicator(color: _kAccentOrange),
-                      ),
-                    ),
-                  ),
-                ],
-                error: (err, _) => [
-                  SliverToBoxAdapter(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          children: [
-                            const Icon(Icons.wifi_off_rounded, size: 42, color: _kTextSecondary),
-                            const SizedBox(height: 8),
-                            Text(
-                              'មិនអាចទាញទិន្នន័យបាន: $err',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: _kTextSecondary),
-                            ),
-                            const SizedBox(height: 10),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(backgroundColor: _kAccentOrange),
-                              onPressed: () {
-                                ref.read(catalogRepositoryProvider).clearCache();
-                                ref.invalidate(allProductsProvider);
-                              },
-                              icon: const Icon(Icons.refresh_rounded),
-                              label: const Text('ព្យាយាមម្តងទៀត'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-                data: (products) {
-                  if (products.isEmpty) {
-                    return const [
-                      SliverToBoxAdapter(
-                        child: Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(40),
-                            child: Text(
-                              'មិនមានមុខម្ហូបក្នុងប្រភេទនេះនៅឡើយទេ',
-                              style: TextStyle(color: _kTextSecondary),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ];
-                  }
-                  final count = products.length > 10 ? 10 : products.length;
-                  return [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
-                      sliver: SliverGrid(
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          childAspectRatio: 0.78,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                        ),
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final dish = products[index];
-                            return _ReferenceDishCard(
-                              product: dish,
-                              discountLabel: dish.isFeatured ? 'លក់ដាច់' : null,
-                              onTap: () => context.push('/product/${dish.id}'),
-                            );
-                          },
-                          childCount: count,
-                          addAutomaticKeepAlives: false,
-                        ),
-                      ),
-                    ),
-                  ];
-                },
-              ),
+              // 7. Lazy 2-Column Grid (watches only filtered productsProvider)
+              const _AllDishesSliverSection(),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HomeLocationHeaderSection extends ConsumerWidget {
+  const _HomeLocationHeaderSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final userSummary = ref.watch(
+      customerAuthProvider.select((s) => (s.user?.name, s.user?.address)),
+    );
+    final userName = userSummary.$1;
+    final userAddr = userSummary.$2;
+    final locationText =
+        (userAddr != null && userAddr.isNotEmpty) ? userAddr : 'ភ្នំពេញ, កម្ពុជា';
+
+    return _TopLocationHeader(
+      userName: userName,
+      locationText: locationText,
+      onProfileTap: () => context.go('/profile'),
+      onLocationTap: () {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('📍 ទីតាំងដឹកជញ្ជូន៖ $locationText'),
+            backgroundColor: _kAccentOrange,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      },
+      onOrdersTap: () => context.push('/orders'),
+    );
+  }
+}
+
+class _ExclusiveOffersSection extends ConsumerWidget {
+  const _ExclusiveOffersSection();
+
+  void _copyPromoCode(BuildContext context, String code) {
+    HapticFeedback.lightImpact();
+    Clipboard.setData(ClipboardData(text: code));
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('🎁 បានចម្លងកូដបញ្ចុះតម្លៃ $code រួចរាល់!'),
+        backgroundColor: _kAccentOrange,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final featuredAsync = ref.watch(featuredDishesProvider);
+    return featuredAsync.when(
+      loading: () => const _OfferBannerSkeleton(),
+      error: (_, _) => _ExclusiveOffersCarousel(
+        dishes: ref.read(allProductsProvider).asData?.value ?? const [],
+        onGetNow: (code) => _copyPromoCode(context, code),
+      ),
+      data: (featured) => _ExclusiveOffersCarousel(
+        dishes: featured.isNotEmpty
+            ? featured
+            : (ref.read(allProductsProvider).asData?.value ?? const []),
+        onGetNow: (code) => _copyPromoCode(context, code),
+      ),
+    );
+  }
+}
+
+class _HomeCategoriesSection extends ConsumerWidget {
+  const _HomeCategoriesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categoriesAsync = ref.watch(categoriesProvider);
+    final selectedCatId = ref.watch(selectedCategoryIdProvider);
+
+    return categoriesAsync.when(
+      loading: () => const SizedBox(
+        height: 46,
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      ),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (categories) => _PillCategoriesBar(
+        categories: categories,
+        selectedCatId: selectedCatId,
+        onSelect: (id) {
+          HapticFeedback.selectionClick();
+          ref.read(selectedCategoryIdProvider.notifier).select(id);
+        },
+      ),
+    );
+  }
+}
+
+class _PopularDishesSection extends ConsumerWidget {
+  const _PopularDishesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final featuredAsync = ref.watch(featuredDishesProvider);
+    return featuredAsync.when(
+      loading: () => const SizedBox(
+        height: 215,
+        child: Center(
+          child: CircularProgressIndicator(color: _kAccentOrange),
+        ),
+      ),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (featured) {
+        final fallbackProducts =
+            ref.read(allProductsProvider).asData?.value ?? const <Product>[];
+        final popularSource = featured.isNotEmpty ? featured : fallbackProducts;
+        if (popularSource.isEmpty) return const SizedBox.shrink();
+        final popularList = popularSource.take(8).toList();
+        return SizedBox(
+          height: 218,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+            itemCount: popularList.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final dish = popularList[index];
+              return SizedBox(
+                width: 190,
+                child: _ReferenceDishCard(
+                  product: dish,
+                  discountLabel: index.isEven ? 'បញ្ចុះ 20%' : 'បញ្ចុះ 10%',
+                  onTap: () => context.push('/product/${dish.id}'),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AllDishesSliverSection extends ConsumerWidget {
+  const _AllDishesSliverSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final productsAsync = ref.watch(productsProvider);
+    return productsAsync.when(
+      loading: () => const SliverToBoxAdapter(
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(32),
+            child: CircularProgressIndicator(color: _kAccentOrange),
+          ),
+        ),
+      ),
+      error: (err, _) => SliverToBoxAdapter(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const Icon(Icons.wifi_off_rounded,
+                    size: 42, color: _kTextSecondary),
+                const SizedBox(height: 8),
+                Text(
+                  'មិនអាចទាញទិន្នន័យបាន: $err',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: _kTextSecondary),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  style:
+                      ElevatedButton.styleFrom(backgroundColor: _kAccentOrange),
+                  onPressed: () {
+                    ref.read(catalogRepositoryProvider).clearCache();
+                    ref.invalidate(allProductsProvider);
+                  },
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('ព្យាយាមម្តងទៀត'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      data: (products) {
+        if (products.isEmpty) {
+          return const SliverToBoxAdapter(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(40),
+                child: Text(
+                  'មិនមានមុខម្ហូបក្នុងប្រភេទនេះនៅឡើយទេ',
+                  style: TextStyle(color: _kTextSecondary),
+                ),
+              ),
+            ),
+          );
+        }
+        final count = products.length > 10 ? 10 : products.length;
+        return SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              childAspectRatio: 0.78,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final dish = products[index];
+                return _ReferenceDishCard(
+                  product: dish,
+                  discountLabel: dish.isFeatured ? 'លក់ដាច់' : null,
+                  onTap: () => context.push('/product/${dish.id}'),
+                );
+              },
+              childCount: count,
+              addAutomaticKeepAlives: false,
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -732,6 +776,7 @@ class _ExclusiveOffersCarouselState extends State<_ExclusiveOffersCarousel> {
                                         imageUrl: dish.primaryImage,
                                         fit: BoxFit.cover,
                                         memCacheWidth: 320,
+                                        memCacheHeight: 320,
                                         errorWidget: (_, _, _) => Container(
                                           color: Colors.white24,
                                           child: const Icon(
@@ -744,6 +789,7 @@ class _ExclusiveOffersCarouselState extends State<_ExclusiveOffersCarousel> {
                                     : Image.asset(
                                         'assets/images/phum_yeung_logo.jpg',
                                         fit: BoxFit.cover,
+                                        cacheWidth: 320,
                                       ),
                               ),
                             ),
@@ -864,12 +910,16 @@ class _ExclusiveOffersCarouselState extends State<_ExclusiveOffersCarousel> {
         ValueListenableBuilder<int>(
           valueListenable: _currentIndex,
           builder: (context, activeIdx, _) {
+            final disableAnimations = MediaQuery.disableAnimationsOf(context);
             return Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(_slides.length, (idx) {
                 final isActive = idx == activeIdx;
                 return AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
                   margin: const EdgeInsets.symmetric(horizontal: 3.5),
                   width: isActive ? 9 : 7,
                   height: isActive ? 9 : 7,
@@ -916,27 +966,18 @@ class _PillCategoriesBar extends StatelessWidget {
     required this.onSelect,
   });
 
-  IconData _iconForCategory(String id) {
-    switch (id) {
-      case 'all':
-        return Icons.restaurant_rounded;
-      case 'specials':
-        return Icons.lunch_dining_rounded;
-      case 'beverages':
-        return Icons.local_cafe_rounded;
-      case 'soups':
-        return Icons.ramen_dining_rounded;
-      case 'seafood':
-      case 'fish-crab':
-      case 'eel-frog':
-        return Icons.set_meal_rounded;
-      default:
-        return Icons.fastfood_rounded;
-    }
-  }
+  IconData _iconForCategory(String id) => switch (id) {
+        'all' => Icons.restaurant_rounded,
+        'specials' => Icons.lunch_dining_rounded,
+        'beverages' => Icons.local_cafe_rounded,
+        'soups' => Icons.ramen_dining_rounded,
+        'seafood' || 'fish-crab' || 'eel-frog' => Icons.set_meal_rounded,
+        _ => Icons.fastfood_rounded,
+      };
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return SizedBox(
       height: 46,
       child: ListView.separated(
@@ -951,7 +992,10 @@ class _PillCategoriesBar extends StatelessWidget {
             onTap: () => onSelect(cat.id),
             borderRadius: BorderRadius.circular(26),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
               padding: const EdgeInsets.fromLTRB(6, 5, 14, 5),
               decoration: BoxDecoration(
                 color: isSelected ? _kAccentOrange : Colors.white,
@@ -1016,7 +1060,7 @@ class _ReferenceDishCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final money = Money(amount: product.price);
     final isFav = ref.watch(
-      wishlistProvider.select((list) => list.any((p) => p.id == product.id)),
+      wishlistIdsProvider.select((ids) => ids.contains(product.id)),
     );
 
     return RepaintBoundary(
@@ -1044,6 +1088,7 @@ class _ReferenceDishCard extends ConsumerWidget {
                       height: double.infinity,
                       fit: BoxFit.cover,
                       memCacheWidth: 360,
+                      memCacheHeight: 360,
                       fadeInDuration: const Duration(milliseconds: 90),
                       placeholder: (_, _) => const ColoredBox(color: Color(0xFFF3F4F6)),
                       errorWidget: (_, _, _) => Container(
@@ -1076,7 +1121,10 @@ class _ReferenceDishCard extends ConsumerWidget {
                     top: 7,
                     right: 7,
                     child: GestureDetector(
-                      onTap: () => ref.read(wishlistProvider.notifier).toggleWishlist(product),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        ref.read(wishlistProvider.notifier).toggleWishlist(product);
+                      },
                       child: Container(
                         width: 28,
                         height: 28,
@@ -1174,6 +1222,7 @@ class _ReferenceDishCard extends ConsumerWidget {
                   onTap: product.isOutOfStock
                       ? null
                       : () {
+                          HapticFeedback.lightImpact();
                           ref.read(cartProvider.notifier).addToCart(product);
                           ScaffoldMessenger.of(context).hideCurrentSnackBar();
                           ScaffoldMessenger.of(context).showSnackBar(

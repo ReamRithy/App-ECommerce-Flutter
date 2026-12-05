@@ -1,7 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_app/features/cart/domain/entities/cart_item.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
 import 'package:flutter_app/shared/models/money.dart';
 import 'package:flutter_app/shared/widgets/app_back_button.dart';
@@ -24,25 +26,26 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   final _promoFormKey = GlobalKey<FormState>();
   final TextEditingController _promoController = TextEditingController();
-  bool _isApplyingPromo = false;
+  final ValueNotifier<bool> _isApplyingPromoNotifier = ValueNotifier<bool>(false);
 
   @override
   void dispose() {
     _promoController.dispose();
+    _isApplyingPromoNotifier.dispose();
     super.dispose();
   }
 
   Future<void> _applyPromo(String code) async {
     final cleanCode = code.trim().toUpperCase();
-    if (cleanCode.isEmpty || _isApplyingPromo) return;
+    if (cleanCode.isEmpty || _isApplyingPromoNotifier.value) return;
 
     _promoController.text = cleanCode;
-    setState(() => _isApplyingPromo = true);
+    _isApplyingPromoNotifier.value = true;
 
     final success =
         await ref.read(cartProvider.notifier).applyPromoCode(cleanCode);
     if (!mounted) return;
-    setState(() => _isApplyingPromo = false);
+    _isApplyingPromoNotifier.value = false;
 
     final appliedCode = ref.read(cartProvider).promoCode;
     FocusScope.of(context).unfocus();
@@ -150,7 +153,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         ],
       ),
       body: cartState.isEmpty
-          ? _buildEmptyState(context)
+          ? const _CartEmptyState()
           : SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
               child: Column(
@@ -211,158 +214,24 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                           const Divider(height: 22, color: _borderColor),
                       itemBuilder: (context, index) {
                         final item = cartState.itemList[index];
-                        final itemMoney = Money(amount: item.product.price);
-
-                        return RepaintBoundary(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              GestureDetector(
-                                onTap: () =>
-                                    context.push('/product/${item.product.id}'),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: CachedNetworkImage(
-                                    imageUrl: item.product.primaryImage,
-                                    width: 76,
-                                    height: 76,
-                                    fit: BoxFit.cover,
-                                    memCacheWidth: 180,
-                                    fadeInDuration:
-                                        const Duration(milliseconds: 90),
-                                    placeholder: (_, _) =>
-                                        const ColoredBox(color: _softSurface),
-                                    errorWidget: (_, _, _) => Container(
-                                      width: 76,
-                                      height: 76,
-                                      color: _softSurface,
-                                      child: const Icon(
-                                        Icons.restaurant,
-                                        color: _textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => context
-                                      .push('/product/${item.product.id}'),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.product.displayName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14.5,
-                                          color: _textDark,
-                                        ),
-                                      ),
-                                      if (item.product.displaySubtitle
-                                          .isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          item.product.displaySubtitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            color: _textMuted,
-                                          ),
-                                        ),
-                                      ],
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        itemMoney.format(
-                                            targetCurrency: Currency.usd),
-                                        style: const TextStyle(
-                                          color: _coralOrange,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 15,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Clean Circular +/- Quantity Controls
-                              Container(
-                                padding: const EdgeInsets.all(3),
-                                decoration: BoxDecoration(
-                                  color: _softSurface,
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    InkWell(
-                                      onTap: () => cartNotifier.updateQuantity(
-                                        item.product.id,
-                                        item.quantity - 1,
-                                      ),
-                                      borderRadius: BorderRadius.circular(18),
-                                      child: Container(
-                                        width: 30,
-                                        height: 30,
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Icon(
-                                          item.quantity <= 1
-                                              ? Icons.delete_outline_rounded
-                                              : Icons.remove_rounded,
-                                          size: 16,
-                                          color: item.quantity <= 1
-                                              ? const Color(0xFFDC2626)
-                                              : _textDark,
-                                        ),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10),
-                                      child: Text(
-                                        '${item.quantity}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14,
-                                          color: _textDark,
-                                        ),
-                                      ),
-                                    ),
-                                    InkWell(
-                                      onTap: () => cartNotifier.updateQuantity(
-                                        item.product.id,
-                                        item.quantity + 1,
-                                      ),
-                                      borderRadius: BorderRadius.circular(18),
-                                      child: Container(
-                                        width: 30,
-                                        height: 30,
-                                        decoration: const BoxDecoration(
-                                          color: _coralOrange,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.add_rounded,
-                                          size: 17,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+                        return _CartItemRow(
+                          item: item,
+                          onTapProduct: () =>
+                              context.push('/product/${item.product.id}'),
+                          onDecrement: () {
+                            HapticFeedback.selectionClick();
+                            cartNotifier.updateQuantity(
+                              item.product.id,
+                              item.quantity - 1,
+                            );
+                          },
+                          onIncrement: () {
+                            HapticFeedback.selectionClick();
+                            cartNotifier.updateQuantity(
+                              item.product.id,
+                              item.quantity + 1,
+                            );
+                          },
                         );
                       },
                     ),
@@ -451,43 +320,50 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                               const SizedBox(width: 10),
                               SizedBox(
                                 height: 46,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: _coralOrange,
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 20),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(30),
-                                    ),
-                                  ),
-                                  onPressed: _isApplyingPromo
-                                      ? null
-                                      : () {
-                                          if (!(_promoFormKey.currentState
-                                                  ?.validate() ??
-                                              false)) {
-                                            return;
-                                          }
-                                          _applyPromo(_promoController.text);
-                                        },
-                                  child: _isApplyingPromo
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Text(
-                                          'អនុវត្ត',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13.5,
-                                          ),
+                                child: ValueListenableBuilder<bool>(
+                                  valueListenable: _isApplyingPromoNotifier,
+                                  builder: (_, isApplying, _) {
+                                    return ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: _coralOrange,
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 20),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(30),
                                         ),
+                                      ),
+                                      onPressed: isApplying
+                                          ? null
+                                          : () {
+                                              if (!(_promoFormKey.currentState
+                                                      ?.validate() ??
+                                                  false)) {
+                                                return;
+                                              }
+                                              _applyPromo(
+                                                  _promoController.text);
+                                            },
+                                      child: isApplying
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : const Text(
+                                              'អនុវត្ត',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                    );
+                                  },
                                 ),
                               ),
                             ],
@@ -532,8 +408,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                                   style: TextStyle(
                                       fontSize: 11.5, color: _textMuted),
                                 ),
-                                _promoChip('PHUM10'),
-                                _promoChip('KHMER20'),
+                                _PromoChipButton(
+                                  code: 'PHUM10',
+                                  onTap: () => _applyPromo('PHUM10'),
+                                ),
+                                _PromoChipButton(
+                                  code: 'KHMER20',
+                                  onTap: () => _applyPromo('KHMER20'),
+                                ),
                               ],
                             ),
                         ],
@@ -553,23 +435,24 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     ),
                     child: Column(
                       children: [
-                        _costRow(
-                          'តម្លៃមុខម្ហូបសរុប',
-                          Money(amount: cartState.subtotal)
+                        _CartCostRow(
+                          label: 'តម្លៃមុខម្ហូបសរុប',
+                          value: Money(amount: cartState.subtotal)
                               .format(targetCurrency: Currency.usd),
                         ),
                         if (cartState.discountAmount > 0) ...[
                           const SizedBox(height: 10),
-                          _costRow(
-                            'បញ្ចុះតម្លៃ (${cartState.promoCode})',
-                            '-${Money(amount: cartState.discountAmount).format(targetCurrency: Currency.usd)}',
+                          _CartCostRow(
+                            label: 'បញ្ចុះតម្លៃ (${cartState.promoCode})',
+                            value:
+                                '-${Money(amount: cartState.discountAmount).format(targetCurrency: Currency.usd)}',
                             color: _successGreen,
                           ),
                         ],
                         const SizedBox(height: 10),
-                        _costRow(
-                          'ថ្លៃសេវាដឹកជញ្ជូន',
-                          'ឥតគិតថ្លៃ',
+                        const _CartCostRow(
+                          label: 'ថ្លៃសេវាដឹកជញ្ជូន',
+                          value: 'ឥតគិតថ្លៃ',
                           color: _successGreen,
                         ),
                         const Divider(height: 24, color: _borderColor),
@@ -667,22 +550,188 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             ),
     );
   }
+}
 
-  Widget _promoChip(String code) {
+class _CartItemRow extends StatelessWidget {
+  final CartItem item;
+  final VoidCallback onTapProduct;
+  final VoidCallback onDecrement;
+  final VoidCallback onIncrement;
+
+  const _CartItemRow({
+    required this.item,
+    required this.onTapProduct,
+    required this.onDecrement,
+    required this.onIncrement,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final itemMoney = Money(amount: item.product.price);
+    return RepaintBoundary(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          GestureDetector(
+            onTap: onTapProduct,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: CachedNetworkImage(
+                imageUrl: item.product.primaryImage,
+                width: 76,
+                height: 76,
+                fit: BoxFit.cover,
+                memCacheWidth: 180,
+                memCacheHeight: 180,
+                fadeInDuration: const Duration(milliseconds: 90),
+                placeholder: (_, _) =>
+                    const ColoredBox(color: _CartScreenState._softSurface),
+                errorWidget: (_, _, _) => Container(
+                  width: 76,
+                  height: 76,
+                  color: _CartScreenState._softSurface,
+                  child: const Icon(
+                    Icons.restaurant,
+                    color: _CartScreenState._textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: GestureDetector(
+              onTap: onTapProduct,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.product.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                      color: _CartScreenState._textDark,
+                    ),
+                  ),
+                  if (item.product.displaySubtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.product.displaySubtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: _CartScreenState._textMuted,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  Text(
+                    itemMoney.format(targetCurrency: Currency.usd),
+                    style: const TextStyle(
+                      color: _CartScreenState._coralOrange,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: _CartScreenState._softSurface,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  onTap: onDecrement,
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      item.quantity <= 1
+                          ? Icons.delete_outline_rounded
+                          : Icons.remove_rounded,
+                      size: 16,
+                      color: item.quantity <= 1
+                          ? const Color(0xFFDC2626)
+                          : _CartScreenState._textDark,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(
+                    '${item.quantity}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: _CartScreenState._textDark,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: onIncrement,
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: const BoxDecoration(
+                      color: _CartScreenState._coralOrange,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.add_rounded,
+                      size: 17,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PromoChipButton extends StatelessWidget {
+  final String code;
+  final VoidCallback onTap;
+
+  const _PromoChipButton({required this.code, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => _applyPromo(code),
+      onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: const Color(0xFFFFF4ED),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _coralOrange.withValues(alpha: 0.25)),
+          border: Border.all(
+            color: _CartScreenState._coralOrange.withValues(alpha: 0.25),
+          ),
         ),
         child: Text(
           code,
           style: const TextStyle(
-            color: _coralOrange,
+            color: _CartScreenState._coralOrange,
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
           ),
@@ -690,8 +739,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
     );
   }
+}
 
-  Widget _buildEmptyState(BuildContext context) {
+class _CartEmptyState extends StatelessWidget {
+  const _CartEmptyState();
+
+  @override
+  Widget build(BuildContext context) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -708,7 +762,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               child: const Icon(
                 Icons.shopping_bag_outlined,
                 size: 42,
-                color: _coralOrange,
+                color: _CartScreenState._coralOrange,
               ),
             ),
             const SizedBox(height: 18),
@@ -717,21 +771,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
-                color: _textDark,
+                color: _CartScreenState._textDark,
               ),
             ),
             const SizedBox(height: 8),
             const Text(
               'សូមជ្រើសរើសមុខម្ហូបឆ្ងាញ់ៗដែលអ្នកចូលចិត្ត',
               textAlign: TextAlign.center,
-              style: TextStyle(color: _textMuted, fontSize: 13.5),
+              style:
+                  TextStyle(color: _CartScreenState._textMuted, fontSize: 13.5),
             ),
             const SizedBox(height: 24),
             SizedBox(
               height: 50,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _coralOrange,
+                  backgroundColor: _CartScreenState._coralOrange,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(horizontal: 26),
@@ -752,20 +807,34 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
     );
   }
+}
 
-  Widget _costRow(String label, String value, {Color? color}) {
+class _CartCostRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? color;
+
+  const _CartCostRow({
+    required this.label,
+    required this.value,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           label,
-          style: const TextStyle(color: _textMuted, fontSize: 13.5),
+          style: const TextStyle(
+              color: _CartScreenState._textMuted, fontSize: 13.5),
         ),
         Text(
           value,
           style: TextStyle(
             fontWeight: FontWeight.w700,
-            color: color ?? _textDark,
+            color: color ?? _CartScreenState._textDark,
             fontSize: 13.5,
           ),
         ),

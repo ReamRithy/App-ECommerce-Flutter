@@ -26,6 +26,7 @@ CustomTransitionPage<void> _smoothSlidePage(
     reverseTransitionDuration: const Duration(milliseconds: 190),
     child: child,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
       final curved = CurvedAnimation(
         parent: animation,
         curve: Curves.easeOutCubic,
@@ -61,7 +62,8 @@ class _SmoothBranchStack extends StatefulWidget {
 class _SmoothBranchStackState extends State<_SmoothBranchStack>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _fadeAnimation;
+  late final Animation<double> _curvedAnimation;
+  late final Animation<double> _opacityAnimation;
   double _slideDirection = 1.0;
 
   @override
@@ -72,9 +74,12 @@ class _SmoothBranchStackState extends State<_SmoothBranchStack>
       duration: const Duration(milliseconds: 210),
       value: 1.0,
     );
-    _fadeAnimation = CurvedAnimation(
+    _curvedAnimation = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeOutCubic,
+    );
+    _opacityAnimation = Tween<double>(begin: 0.72, end: 1.0).animate(
+      _curvedAnimation,
     );
   }
 
@@ -83,7 +88,11 @@ class _SmoothBranchStackState extends State<_SmoothBranchStack>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.currentIndex != widget.currentIndex) {
       _slideDirection = widget.currentIndex >= oldWidget.currentIndex ? 1.0 : -1.0;
-      _controller.forward(from: 0.0);
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
     }
   }
 
@@ -109,20 +118,21 @@ class _SmoothBranchStackState extends State<_SmoothBranchStack>
       }),
     );
 
-    return AnimatedBuilder(
-      animation: _fadeAnimation,
-      builder: (context, child) {
-        final t = _fadeAnimation.value;
-        final dx = (1.0 - t) * 14.0 * _slideDirection;
-        return Opacity(
-          opacity: 0.72 + (0.28 * t),
-          child: Transform.translate(
+    if (MediaQuery.disableAnimationsOf(context)) return stack;
+
+    return FadeTransition(
+      opacity: _opacityAnimation,
+      child: AnimatedBuilder(
+        animation: _curvedAnimation,
+        builder: (context, child) {
+          final dx = (1.0 - _curvedAnimation.value) * 14.0 * _slideDirection;
+          return Transform.translate(
             offset: Offset(dx, 0),
             child: child,
-          ),
-        );
-      },
-      child: stack,
+          );
+        },
+        child: stack,
+      ),
     );
   }
 }

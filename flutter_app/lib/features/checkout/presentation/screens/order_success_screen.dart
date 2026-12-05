@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,7 @@ class OrderSuccessScreen extends ConsumerWidget {
   }
 
   Future<void> _copyOrderId(BuildContext context, String id) async {
+    HapticFeedback.selectionClick();
     await Clipboard.setData(ClipboardData(text: id));
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -46,6 +48,7 @@ class OrderSuccessScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final order = ref.watch(orderDetailProvider(orderId));
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
       backgroundColor: _bgColor,
@@ -57,8 +60,10 @@ class OrderSuccessScreen extends ConsumerWidget {
             children: [
               // Animated Modern Celebratory Emblem
               TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0.72, end: 1.0),
-                duration: const Duration(milliseconds: 520),
+                tween: Tween(begin: disableAnimations ? 1.0 : 0.72, end: 1.0),
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 520),
                 curve: Curves.elasticOut,
                 builder: (context, scale, child) {
                   return Transform.scale(scale: scale, child: child);
@@ -166,20 +171,42 @@ class OrderSuccessScreen extends ConsumerWidget {
               const SizedBox(height: 24),
 
               // Digital E-Receipt Ticket Card
-              _buildDigitalReceiptCard(context, order),
+              _DigitalReceiptCard(
+                orderId: orderId,
+                order: order,
+                formattedDateTime: order != null
+                    ? _formatDateTime(order.createdAt)
+                    : null,
+                onCopyOrderId: (id) => _copyOrderId(context, id),
+              ),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: _buildBottomActions(context),
+      bottomNavigationBar: _SuccessBottomActions(orderId: orderId),
     );
   }
+}
 
-  Widget _buildDigitalReceiptCard(BuildContext context, OrderEntity? order) {
+class _DigitalReceiptCard extends StatelessWidget {
+  final String orderId;
+  final OrderEntity? order;
+  final String? formattedDateTime;
+  final ValueChanged<String> onCopyOrderId;
+
+  const _DigitalReceiptCard({
+    required this.orderId,
+    required this.order,
+    required this.formattedDateTime,
+    required this.onCopyOrderId,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     final displayId = order?.id ?? orderId;
     final totalAmount = order?.totalAmount ?? 0.0;
     final money = Money(amount: totalAmount);
-    final isPaid = order == null || order.paymentStatus == PaymentStatus.paid;
+    final isPaid = order == null || order!.paymentStatus == PaymentStatus.paid;
     final itemCount = order?.items.length ?? 0;
     final totalQty = order?.items.fold<int>(0, (s, i) => s + i.quantity) ?? 0;
 
@@ -187,7 +214,7 @@ class OrderSuccessScreen extends ConsumerWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: _borderColor),
+        border: Border.all(color: OrderSuccessScreen._borderColor),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.045),
@@ -198,7 +225,6 @@ class OrderSuccessScreen extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          // Top Merchant Bar + Paid Status Pill
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
             child: Row(
@@ -209,12 +235,18 @@ class OrderSuccessScreen extends ConsumerWidget {
                     'assets/images/phum_yeung_logo.jpg',
                     width: 38,
                     height: 38,
+                    cacheWidth: 114,
+                    cacheHeight: 114,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
+                    errorBuilder: (_, _, _) => Container(
                       width: 38,
                       height: 38,
                       color: const Color(0xFFFFF4ED),
-                      child: const Icon(Icons.restaurant, color: _coralOrange, size: 20),
+                      child: const Icon(
+                        Icons.restaurant,
+                        color: OrderSuccessScreen._coralOrange,
+                        size: 20,
+                      ),
                     ),
                   ),
                 ),
@@ -228,14 +260,14 @@ class OrderSuccessScreen extends ConsumerWidget {
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
-                          color: _textDark,
+                          color: OrderSuccessScreen._textDark,
                         ),
                       ),
                       SizedBox(height: 1),
                       Text(
                         'វិក្កយបត្រអេឡិចត្រូនិក',
                         style: TextStyle(
-                          color: _textMuted,
+                          color: OrderSuccessScreen._textMuted,
                           fontSize: 11.5,
                         ),
                       ),
@@ -243,7 +275,8 @@ class OrderSuccessScreen extends ConsumerWidget {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     color: isPaid
                         ? const Color(0xFFECFDF3)
@@ -256,13 +289,17 @@ class OrderSuccessScreen extends ConsumerWidget {
                       Icon(
                         isPaid ? Icons.verified_rounded : Icons.schedule_rounded,
                         size: 14,
-                        color: isPaid ? _successGreen : _coralOrange,
+                        color: isPaid
+                            ? OrderSuccessScreen._successGreen
+                            : OrderSuccessScreen._coralOrange,
                       ),
                       const SizedBox(width: 4),
                       Text(
                         isPaid ? 'បានទូទាត់រួច' : 'រង់ចាំបង់ប្រាក់',
                         style: TextStyle(
-                          color: isPaid ? _successGreen : _coralOrange,
+                          color: isPaid
+                              ? OrderSuccessScreen._successGreen
+                              : OrderSuccessScreen._coralOrange,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                         ),
@@ -273,15 +310,13 @@ class OrderSuccessScreen extends ConsumerWidget {
               ],
             ),
           ),
-
-          // Hero Total Amount
           if (order != null) ...[
             Container(
               width: double.infinity,
               margin: const EdgeInsets.symmetric(horizontal: 18),
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
               decoration: BoxDecoration(
-                color: _softSurface,
+                color: OrderSuccessScreen._softSurface,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Column(
@@ -290,7 +325,7 @@ class OrderSuccessScreen extends ConsumerWidget {
                     'ចំនួនទឹកប្រាក់សរុប',
                     style: TextStyle(
                       fontSize: 12,
-                      color: _textMuted,
+                      color: OrderSuccessScreen._textMuted,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -300,7 +335,7 @@ class OrderSuccessScreen extends ConsumerWidget {
                     style: const TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
-                      color: _coralOrange,
+                      color: OrderSuccessScreen._coralOrange,
                       height: 1.15,
                     ),
                   ),
@@ -309,7 +344,7 @@ class OrderSuccessScreen extends ConsumerWidget {
                     '≈ ${money.format(targetCurrency: Currency.khr)}',
                     style: const TextStyle(
                       fontSize: 12.5,
-                      color: _textMuted,
+                      color: OrderSuccessScreen._textMuted,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -318,19 +353,15 @@ class OrderSuccessScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
           ],
-
-          // Ticket Tear-off Dashed Divider with Notches
-          _buildTicketTearDivider(),
-
-          // Receipt Details Rows
+          const _TicketTearDivider(),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
             child: Column(
               children: [
-                _receiptRow(
+                _ReceiptRow(
                   label: 'លេខកូដវិក្កយបត្រ',
                   trailing: InkWell(
-                    onTap: () => _copyOrderId(context, displayId),
+                    onTap: () => onCopyOrderId(displayId),
                     borderRadius: BorderRadius.circular(8),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -340,14 +371,14 @@ class OrderSuccessScreen extends ConsumerWidget {
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 13.5,
-                            color: _textDark,
+                            color: OrderSuccessScreen._textDark,
                           ),
                         ),
                         const SizedBox(width: 6),
                         const Icon(
                           Icons.copy_rounded,
                           size: 14,
-                          color: _textMuted,
+                          color: OrderSuccessScreen._textMuted,
                         ),
                       ],
                     ),
@@ -355,25 +386,25 @@ class OrderSuccessScreen extends ConsumerWidget {
                 ),
                 if (order != null) ...[
                   const SizedBox(height: 12),
-                  _receiptRow(
+                  _ReceiptRow(
                     label: 'កាលបរិច្ឆេទ',
-                    value: _formatDateTime(order.createdAt),
+                    value: formattedDateTime,
                   ),
                   const SizedBox(height: 12),
-                  _receiptRow(
+                  _ReceiptRow(
                     label: 'វិធីទូទាត់ប្រាក់',
-                    value: order.paymentMethodDisplay,
+                    value: order!.paymentMethodDisplay,
                   ),
                   const SizedBox(height: 12),
-                  _receiptRow(
+                  _ReceiptRow(
                     label: 'ការទទួលអាហារ',
-                    value: order.deliveryType == 'pickup'
+                    value: order!.deliveryType == 'pickup'
                         ? 'មកទទួលផ្ទាល់នៅហាង'
                         : 'ដឹកជញ្ជូនដល់ទីតាំង',
                   ),
                   if (itemCount > 0) ...[
                     const SizedBox(height: 12),
-                    _receiptRow(
+                    _ReceiptRow(
                       label: 'មុខម្ហូបសរុប',
                       value: '$itemCount មុខ ($totalQty ចាន)',
                     ),
@@ -386,8 +417,13 @@ class OrderSuccessScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _buildTicketTearDivider() {
+class _TicketTearDivider extends StatelessWidget {
+  const _TicketTearDivider();
+
+  @override
+  Widget build(BuildContext context) {
     return SizedBox(
       height: 20,
       child: Row(
@@ -396,35 +432,27 @@ class OrderSuccessScreen extends ConsumerWidget {
             width: 10,
             height: 20,
             decoration: const BoxDecoration(
-              color: _bgColor,
+              color: OrderSuccessScreen._bgColor,
               borderRadius: BorderRadius.horizontal(right: Radius.circular(10)),
             ),
           ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const dashW = 6.0;
-                const spaceW = 5.0;
-                final count = (constraints.maxWidth / (dashW + spaceW)).floor();
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: List.generate(
-                    count,
-                    (_) => Container(
-                      width: dashW,
-                      height: 1.2,
-                      color: _borderColor,
-                    ),
+          const Expanded(
+            child: RepaintBoundary(
+              child: SizedBox(
+                height: 2,
+                child: CustomPaint(
+                  painter: _ReceiptDashedLinePainter(
+                    OrderSuccessScreen._borderColor,
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ),
           Container(
             width: 10,
             height: 20,
             decoration: const BoxDecoration(
-              color: _bgColor,
+              color: OrderSuccessScreen._bgColor,
               borderRadius: BorderRadius.horizontal(left: Radius.circular(10)),
             ),
           ),
@@ -432,23 +460,62 @@ class OrderSuccessScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _receiptRow({
-    required String label,
-    String? value,
-    Widget? trailing,
-  }) {
+class _ReceiptDashedLinePainter extends CustomPainter {
+  final Color color;
+
+  const _ReceiptDashedLinePainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+
+    const dashW = 6.0;
+    const spaceW = 5.0;
+    final y = size.height / 2;
+    double x = 0;
+
+    while (x < size.width) {
+      final endX = math.min(x + dashW, size.width);
+      canvas.drawLine(Offset(x, y), Offset(endX, y), paint);
+      x += dashW + spaceW;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ReceiptDashedLinePainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _ReceiptRow extends StatelessWidget {
+  final String label;
+  final String? value;
+  final Widget? trailing;
+
+  const _ReceiptRow({
+    required this.label,
+    this.value,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(color: _textMuted, fontSize: 13),
+          style: const TextStyle(
+              color: OrderSuccessScreen._textMuted, fontSize: 13),
         ),
         const SizedBox(width: 12),
         if (trailing != null)
-          trailing
+          trailing!
         else
           Flexible(
             child: Text(
@@ -456,7 +523,7 @@ class OrderSuccessScreen extends ConsumerWidget {
               textAlign: TextAlign.end,
               style: const TextStyle(
                 fontWeight: FontWeight.w600,
-                color: _textDark,
+                color: OrderSuccessScreen._textDark,
                 fontSize: 13,
               ),
             ),
@@ -464,12 +531,21 @@ class OrderSuccessScreen extends ConsumerWidget {
       ],
     );
   }
+}
 
-  Widget _buildBottomActions(BuildContext context) {
+class _SuccessBottomActions extends StatelessWidget {
+  final String orderId;
+
+  const _SuccessBottomActions({required this.orderId});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        border: const Border(top: BorderSide(color: _borderColor)),
+        border: const Border(
+          top: BorderSide(color: OrderSuccessScreen._borderColor),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -490,7 +566,7 @@ class OrderSuccessScreen extends ConsumerWidget {
                 height: 52,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _coralOrange,
+                    backgroundColor: OrderSuccessScreen._coralOrange,
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
@@ -501,7 +577,8 @@ class OrderSuccessScreen extends ConsumerWidget {
                   icon: const Icon(Icons.local_shipping_outlined, size: 20),
                   label: const Text(
                     'តាមដានការកុម្ម៉ង់',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
+                    style:
+                        TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
                   ),
                 ),
               ),
@@ -511,8 +588,8 @@ class OrderSuccessScreen extends ConsumerWidget {
                 height: 48,
                 child: TextButton(
                   style: TextButton.styleFrom(
-                    foregroundColor: _textDark,
-                    backgroundColor: _softSurface,
+                    foregroundColor: OrderSuccessScreen._textDark,
+                    backgroundColor: OrderSuccessScreen._softSurface,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(30),
                     ),
@@ -520,7 +597,8 @@ class OrderSuccessScreen extends ConsumerWidget {
                   onPressed: () => context.go('/'),
                   child: const Text(
                     'ត្រឡប់ទៅទំព័រដើម',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+                    style:
+                        TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
                   ),
                 ),
               ),

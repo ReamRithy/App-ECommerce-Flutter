@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -173,12 +174,15 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     _pollTimer = null;
   }
 
-  Uint8List? _decodeDataUri(String? dataUri) {
+  Future<Uint8List?> _decodeDataUri(String? dataUri) async {
     if (dataUri == null || !dataUri.contains('base64,')) return null;
     try {
       final b64 = dataUri.split('base64,').last.trim();
+      if (b64.length >= 32768) {
+        return await Isolate.run(() => base64Decode(b64));
+      }
       return base64Decode(b64);
-    } catch (_) {
+    } on FormatException {
       return null;
     }
   }
@@ -238,9 +242,9 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
         final md5 = data['md5']?.toString();
 
         if (qr != null && qr.isNotEmpty) {
-          if (!mounted) return;
           final newAmount = (data['amount'] as num?)?.toInt() ?? _khrAmount;
-          final decodedQr = _decodeDataUri(data['qrImage']?.toString());
+          final decodedQr = await _decodeDataUri(data['qrImage']?.toString());
+          if (!mounted) return;
           _khqrPayload = qr;
           _khqrMd5 = md5;
           _khrAmount = newAmount;
@@ -964,10 +968,18 @@ class _KhqrQrFrame extends StatelessWidget {
                   ),
           );
 
+          final disableAnimations = MediaQuery.disableAnimationsOf(context);
           return Stack(
             alignment: Alignment.center,
             children: [
-              Opacity(opacity: isExpired ? 0.2 : 1.0, child: qrWidget),
+              AnimatedOpacity(
+                opacity: isExpired ? 0.2 : 1.0,
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                child: qrWidget,
+              ),
               if (isExpired)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(

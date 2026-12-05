@@ -1,5 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
@@ -24,25 +27,27 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   static const Color _textMuted = Color(0xFF8E95A2);
 
   final TextEditingController _searchController = TextEditingController();
-  bool _isSearching = false;
+  final ValueNotifier<bool> _isSearchingNotifier = ValueNotifier<bool>(false);
 
   @override
   void dispose() {
     _searchController.dispose();
+    _isSearchingNotifier.dispose();
     super.dispose();
   }
 
   Future<void> _handleSearch() async {
     final query = _searchController.text.trim();
-    if (query.isEmpty) return;
+    if (query.isEmpty || _isSearchingNotifier.value) return;
 
-    setState(() => _isSearching = true);
+    _isSearchingNotifier.value = true;
 
     try {
       // 1. Check local orders state first
       final orders = ref.read(ordersProvider);
-      final foundLocal =
-          orders.where((o) => o.id.toLowerCase() == query.toLowerCase()).firstOrNull;
+      final foundLocal = orders
+          .where((o) => o.id.toLowerCase() == query.toLowerCase())
+          .firstOrNull;
 
       if (foundLocal != null) {
         if (mounted) {
@@ -66,10 +71,14 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
       } else {
         _showNotFoundToast(query);
       }
-    } catch (_) {
+    } on DioException catch (e) {
+      if (kDebugMode) debugPrint('Order search failed ($query): ${e.message}');
+      _showNotFoundToast(query);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Unexpected order search error ($query): $e');
       _showNotFoundToast(query);
     } finally {
-      if (mounted) setState(() => _isSearching = false);
+      if (mounted) _isSearchingNotifier.value = false;
     }
   }
 
@@ -110,455 +119,495 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
       body: RefreshIndicator(
         color: _coralOrange,
         onRefresh: () => ref.read(ordersProvider.notifier).refreshOrders(),
-        child: SingleChildScrollView(
+        child: CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(500),
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Search Order ID Card
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: _borderColor),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: const BoxDecoration(
-                            color: _softSurface,
-                            shape: BoxShape.circle,
+                    // Search Order ID Card
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: _borderColor),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.03),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
                           ),
-                          child: const Icon(
-                            Icons.assignment_outlined,
-                            color: _coralOrange,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Text(
-                                'ស្វែងរកការកុម្ម៉ង់របស់អ្នក',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                  color: _textDark,
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: const BoxDecoration(
+                                  color: _softSurface,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.assignment_outlined,
+                                  color: _coralOrange,
+                                  size: 20,
                                 ),
                               ),
-                              SizedBox(height: 2),
-                              Text(
-                                'បញ្ចូលលេខកូដវិក្កយបត្រ ដើម្បីតាមដានដំណើរការដឹកជញ្ជូន',
-                                style: TextStyle(
-                                  color: _textMuted,
-                                  fontSize: 12,
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'ស្វែងរកការកុម្ម៉ង់របស់អ្នក',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 15,
+                                        color: _textDark,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'បញ្ចូលលេខកូដវិក្កយបត្រ ដើម្បីតាមដានដំណើរការដឹកជញ្ជូន',
+                                      style: TextStyle(
+                                        color: _textMuted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (_) => _handleSearch(),
-                            decoration: InputDecoration(
-                              hintText: 'ឧ. PY-ORD-6286',
-                              hintStyle: const TextStyle(
-                                color: _textMuted,
-                                fontSize: 13.5,
-                              ),
-                              filled: true,
-                              fillColor: _softSurface,
-                              prefixIcon: const Icon(
-                                Icons.receipt_long_outlined,
-                                color: _textMuted,
-                                size: 20,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 13,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(30),
-                                borderSide: BorderSide.none,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(30),
-                                borderSide: const BorderSide(color: _borderColor),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(30),
-                                borderSide: const BorderSide(color: _coralOrange),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          height: 48,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _coralOrange,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(30),
-                              ),
-                            ),
-                            onPressed: _isSearching ? null : _handleSearch,
-                            child: _isSearching
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 2,
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchController,
+                                  textInputAction: TextInputAction.search,
+                                  onSubmitted: (_) => _handleSearch(),
+                                  decoration: InputDecoration(
+                                    hintText: 'ឧ. PY-ORD-6286',
+                                    hintStyle: const TextStyle(
+                                      color: _textMuted,
+                                      fontSize: 13.5,
                                     ),
-                                  )
-                                : const Text(
-                                    'តាមដាន',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
+                                    filled: true,
+                                    fillColor: _softSurface,
+                                    prefixIcon: const Icon(
+                                      Icons.receipt_long_outlined,
+                                      color: _textMuted,
+                                      size: 20,
+                                    ),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 13,
+                                    ),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(30),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(30),
+                                      borderSide: const BorderSide(
+                                          color: _borderColor),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(30),
+                                      borderSide: const BorderSide(
+                                          color: _coralOrange),
                                     ),
                                   ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              SizedBox(
+                                height: 48,
+                                child: ValueListenableBuilder<bool>(
+                                  valueListenable: _isSearchingNotifier,
+                                  builder: (_, isSearching, _) {
+                                    return ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: _coralOrange,
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 20),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(30),
+                                        ),
+                                      ),
+                                      onPressed:
+                                          isSearching ? null : _handleSearch,
+                                      child: isSearching
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                color: Colors.white,
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Text(
+                                              'តាមដាន',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+
+                    // Order History Header
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'ការកុម្ម៉ង់ថ្មីៗ (${orders.length})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                            color: _textDark,
                           ),
                         ),
+                        if (orders.isNotEmpty)
+                          TextButton(
+                            onPressed: () => context.go('/catalog'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: _coralOrange,
+                            ),
+                            child: const Text(
+                              'កុម្ម៉ង់បន្ថែម +',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
                       ],
                     ),
+                    const SizedBox(height: 10),
                   ],
                 ),
               ),
+            ),
+            if (orders.isEmpty)
+              const SliverPadding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 28),
+                sliver: SliverToBoxAdapter(child: _OrderEmptyCard()),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                sliver: SliverList.separated(
+                  itemCount: orders.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) =>
+                      _OrderHistoryCard(order: orders[index]),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-              const SizedBox(height: 22),
+class _OrderEmptyCard extends StatelessWidget {
+  const _OrderEmptyCard();
 
-              // Order History Header
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _OrdersScreenState._borderColor),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 68,
+            height: 68,
+            decoration: const BoxDecoration(
+              color: _OrdersScreenState._softSurface,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.receipt_long_outlined,
+              size: 32,
+              color: _OrdersScreenState._coralOrange,
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'មិនទាន់មានការកុម្ម៉ង់ទេ',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: _OrdersScreenState._textDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'រាល់ការកុម្ម៉ង់របស់អ្នកនឹងបង្ហាញនៅទីនេះ។',
+            style: TextStyle(
+                color: _OrdersScreenState._textMuted, fontSize: 13),
+          ),
+          const SizedBox(height: 22),
+          SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _OrdersScreenState._coralOrange,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+              ),
+              onPressed: () => context.go('/catalog'),
+              icon: const Icon(Icons.restaurant_menu, size: 18),
+              label: const Text(
+                'ចាប់ផ្ដើមកុម្ម៉ង់អាហារ',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OrderHistoryCard extends StatelessWidget {
+  final OrderEntity order;
+
+  const _OrderHistoryCard({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final money = Money(amount: order.totalAmount);
+    final primaryItem = order.items.isNotEmpty ? order.items.first : null;
+    final totalQty = order.items.fold<int>(0, (sum, i) => sum + i.quantity);
+
+    return RepaintBoundary(
+      child: InkWell(
+        onTap: () => context.push('/order-detail/${order.id}'),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: _OrdersScreenState._borderColor),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.025),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: primaryItem?.image != null &&
+                            primaryItem!.image!.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: primaryItem.image!,
+                            width: 68,
+                            height: 68,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 180,
+                            memCacheHeight: 180,
+                            fadeInDuration: const Duration(milliseconds: 90),
+                            placeholder: (_, _) => Container(
+                              width: 68,
+                              height: 68,
+                              color: _OrdersScreenState._softSurface,
+                              child: const Icon(
+                                Icons.restaurant,
+                                color: _OrdersScreenState._textMuted,
+                              ),
+                            ),
+                            errorWidget: (_, _, _) => Container(
+                              width: 68,
+                              height: 68,
+                              color: _OrdersScreenState._softSurface,
+                              child: const Icon(
+                                Icons.restaurant,
+                                color: _OrdersScreenState._textMuted,
+                              ),
+                            ),
+                          )
+                        : Container(
+                            width: 68,
+                            height: 68,
+                            color: _OrdersScreenState._softSurface,
+                            child: const Icon(
+                              Icons.fastfood_rounded,
+                              color: _OrdersScreenState._coralOrange,
+                              size: 26,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                primaryItem?.name ?? 'វិក្កយបត្រ #${order.id}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  color: _OrdersScreenState._textDark,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _OrderStatusBadge(status: order.status),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '#${order.id}  •  ${order.items.length} មុខ ($totalQty ចាន)',
+                          style: const TextStyle(
+                            color: _OrdersScreenState._textMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${order.createdAt.year}-${order.createdAt.month.toString().padLeft(2, '0')}-${order.createdAt.day.toString().padLeft(2, '0')}',
+                          style: const TextStyle(
+                            color: _OrdersScreenState._textMuted,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(
+                  height: 22, color: _OrdersScreenState._borderColor),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'ការកុម្ម៉ង់ថ្មីៗ (${orders.length})',
+                    money.formatDual(),
                     style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                      color: _textDark,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: _OrdersScreenState._textDark,
                     ),
                   ),
-                  if (orders.isNotEmpty)
-                    TextButton(
-                      onPressed: () => context.go('/catalog'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: _coralOrange,
-                      ),
-                      child: const Text(
-                        'កុម្ម៉ង់បន្ថែម +',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
                     ),
+                    decoration: BoxDecoration(
+                      color: _OrdersScreenState._coralOrange
+                          .withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'តាមដានការកុម្ម៉ង់',
+                          style: TextStyle(
+                            color: _OrdersScreenState._coralOrange,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: _OrdersScreenState._coralOrange,
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 10),
-
-              if (orders.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: _borderColor),
-                  ),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 68,
-                        height: 68,
-                        decoration: const BoxDecoration(
-                          color: _softSurface,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.receipt_long_outlined,
-                          size: 32,
-                          color: _coralOrange,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'មិនទាន់មានការកុម្ម៉ង់ទេ',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: _textDark,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'រាល់ការកុម្ម៉ង់របស់អ្នកនឹងបង្ហាញនៅទីនេះ។',
-                        style: TextStyle(color: _textMuted, fontSize: 13),
-                      ),
-                      const SizedBox(height: 22),
-                      SizedBox(
-                        height: 48,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _coralOrange,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(30),
-                            ),
-                          ),
-                          onPressed: () => context.go('/catalog'),
-                          icon: const Icon(Icons.restaurant_menu, size: 18),
-                          label: const Text(
-                            'ចាប់ផ្ដើមកុម្ម៉ង់អាហារ',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: orders.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final order = orders[index];
-                    final money = Money(amount: order.totalAmount);
-                    final primaryItem =
-                        order.items.isNotEmpty ? order.items.first : null;
-                    final totalQty = order.items
-                        .fold<int>(0, (sum, i) => sum + i.quantity);
-
-                    return InkWell(
-                      onTap: () => context.push('/order-detail/${order.id}'),
-                      borderRadius: BorderRadius.circular(18),
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: _borderColor),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.025),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: primaryItem?.image != null &&
-                                          primaryItem!.image!.isNotEmpty
-                                      ? CachedNetworkImage(
-                                          imageUrl: primaryItem.image!,
-                                          width: 68,
-                                          height: 68,
-                                          fit: BoxFit.cover,
-                                          memCacheWidth: 180,
-                                          fadeInDuration: const Duration(milliseconds: 90),
-                                          placeholder: (context, url) => Container(
-                                            width: 68,
-                                            height: 68,
-                                            color: _softSurface,
-                                            child: const Icon(
-                                              Icons.restaurant,
-                                              color: _textMuted,
-                                            ),
-                                          ),
-                                          errorWidget: (context, url, error) =>
-                                              Container(
-                                            width: 68,
-                                            height: 68,
-                                            color: _softSurface,
-                                            child: const Icon(
-                                              Icons.restaurant,
-                                              color: _textMuted,
-                                            ),
-                                          ),
-                                        )
-                                      : Container(
-                                          width: 68,
-                                          height: 68,
-                                          color: _softSurface,
-                                          child: const Icon(
-                                            Icons.fastfood_rounded,
-                                            color: _coralOrange,
-                                            size: 26,
-                                          ),
-                                        ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              primaryItem?.name ??
-                                                  'វិក្កយបត្រ #${order.id}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 15,
-                                                color: _textDark,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          _buildStatusBadge(order.status),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '#${order.id}  •  ${order.items.length} មុខ ($totalQty ចាន)',
-                                        style: const TextStyle(
-                                          color: _textMuted,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        '${order.createdAt.year}-${order.createdAt.month.toString().padLeft(2, '0')}-${order.createdAt.day.toString().padLeft(2, '0')}',
-                                        style: const TextStyle(
-                                          color: _textMuted,
-                                          fontSize: 11.5,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 22, color: _borderColor),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  money.formatDual(),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15,
-                                    color: _textDark,
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _coralOrange.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        'តាមដានការកុម្ម៉ង់',
-                                        style: TextStyle(
-                                          color: _coralOrange,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      SizedBox(width: 2),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 16,
-                                        color: _coralOrange,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
             ],
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildStatusBadge(OrderStatus status) {
-    Color bg;
-    Color fg;
-    String label;
+class _OrderStatusBadge extends StatelessWidget {
+  final OrderStatus status;
 
-    switch (status) {
-      case OrderStatus.pending:
-        bg = const Color(0xFFFFF4ED);
-        fg = _coralOrange;
-        label = 'បានបញ្ជាទិញ';
-        break;
-      case OrderStatus.preparing:
-      case OrderStatus.processing:
-        bg = const Color(0xFFFFF4ED);
-        fg = _coralOrange;
-        label = 'កំពុងចម្អិន';
-        break;
-      case OrderStatus.delivering:
-      case OrderStatus.shipped:
-        bg = const Color(0xFFFFF4ED);
-        fg = _coralOrange;
-        label = 'កំពុងដឹកជញ្ជូន';
-        break;
-      case OrderStatus.delivered:
-        bg = const Color(0xFFECFDF3);
-        fg = const Color(0xFF15803D);
-        label = 'បានទទួលរួច';
-        break;
-      case OrderStatus.cancelled:
-        bg = const Color(0xFFFEF2F2);
-        fg = const Color(0xFFDC2626);
-        label = 'បានបោះបង់';
-        break;
-    }
+  const _OrderStatusBadge({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color bg, Color fg, String label) = switch (status) {
+      OrderStatus.pending => (
+          const Color(0xFFFFF4ED),
+          _OrdersScreenState._coralOrange,
+          'បានបញ្ជាទិញ'
+        ),
+      OrderStatus.preparing || OrderStatus.processing => (
+          const Color(0xFFFFF4ED),
+          _OrdersScreenState._coralOrange,
+          'កំពុងចម្អិន'
+        ),
+      OrderStatus.delivering || OrderStatus.shipped => (
+          const Color(0xFFFFF4ED),
+          _OrdersScreenState._coralOrange,
+          'កំពុងដឹកជញ្ជូន'
+        ),
+      OrderStatus.delivered => (
+          const Color(0xFFECFDF3),
+          const Color(0xFF15803D),
+          'បានទទួលរួច'
+        ),
+      OrderStatus.cancelled => (
+          const Color(0xFFFEF2F2),
+          const Color(0xFFDC2626),
+          'បានបោះបង់'
+        ),
+    };
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

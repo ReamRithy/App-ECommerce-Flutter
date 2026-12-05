@@ -56,6 +56,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _animController.value = 1.0;
+    }
+  }
+
+  @override
   void dispose() {
     _navigationTimer?.cancel();
     _animController.dispose();

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
@@ -53,15 +54,6 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final productsAsync = ref.watch(productsProvider);
-    final categoriesAsync = ref.watch(categoriesProvider);
-    final selectedCatId = ref.watch(selectedCategoryIdProvider);
-    final selectedSort = ref.watch(productSortOptionProvider);
-    final searchQuery = ref.watch(productSearchQueryProvider);
-    final hasActiveFilter = selectedCatId != 'all' ||
-        searchQuery.trim().isNotEmpty ||
-        selectedSort != ProductSortOption.recommended;
-
     return Scaffold(
       backgroundColor: _bgColor,
       body: SafeArea(
@@ -167,239 +159,317 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Categories Horizontal Pills
-                  categoriesAsync.when(
-                    loading: () => const SizedBox(height: 42),
-                    error: (_, _) => const SizedBox.shrink(),
-                    data: (categories) => _CatalogCategoryBar(
-                      categories: categories,
-                      selectedCatId: selectedCatId,
-                      onSelect: (id) =>
-                          ref.read(selectedCategoryIdProvider.notifier).select(id),
-                    ),
-                  ),
+                  // Categories Horizontal Pills (scoped Consumer rebuilds only this bar)
+                  const _CatalogCategorySection(),
                   const SizedBox(height: 10),
 
-                  // Fast Synchronous Sort Chips
-                  _CatalogSortBar(
-                    selectedSort: selectedSort,
-                    onSelect: (opt) =>
-                        ref.read(productSortOptionProvider.notifier).select(opt),
-                  ),
+                  // Fast Synchronous Sort Chips (scoped Consumer rebuilds only this bar)
+                  const _CatalogSortSection(),
                 ],
               ),
             ),
 
-            // Smooth Animated Product Grid
+            // Smooth Animated Product Grid (scoped Consumer rebuilds only results)
             Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 170),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: productsAsync.when(
-                  loading: () => const Center(
-                    key: ValueKey('loading'),
-                    child: CircularProgressIndicator(color: _coralOrange),
-                  ),
-                  error: (err, _) => Center(
-                    key: const ValueKey('error'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: _borderColor),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.wifi_off_rounded,
-                                size: 48, color: _textMuted),
-                            const SizedBox(height: 12),
-                            Text(
-                              'មិនអាចទាញទិន្នន័យបាន: $err',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                  color: _textMuted, fontSize: 13),
-                            ),
-                            const SizedBox(height: 14),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _coralOrange,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                              ),
-                              onPressed: () {
-                                ref.read(catalogRepositoryProvider).clearCache();
-                                ref.invalidate(allProductsProvider);
-                              },
-                              icon: const Icon(Icons.refresh_rounded, size: 18),
-                              label: const Text('ព្យាយាមម្តងទៀត'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  data: (products) {
-                    if (products.isEmpty) {
-                      return Center(
-                        key: const ValueKey('empty'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Container(
-                            padding: const EdgeInsets.all(28),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(color: _borderColor),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFFFF4ED),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.search_off_rounded,
-                                    size: 40,
-                                    color: _coralOrange,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                const Text(
-                                  'រកមិនឃើញមុខម្ហូបត្រូវគ្នាទេ',
-                                  style: TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: _textDark,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                const Text(
-                                  'សូមសាកល្បងពាក្យគន្លឹះផ្សេង ឬជ្រើសរើសប្រភេទទាំងអស់',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 12.5, color: _textMuted),
-                                ),
-                                const SizedBox(height: 16),
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: _coralOrange,
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                  ),
-                                  onPressed: _resetFilters,
-                                  icon: const Icon(Icons.restart_alt_rounded,
-                                      size: 18),
-                                  label: const Text('បង្ហាញមុខម្ហូបទាំងអស់'),
-                                ),
-                              ],
-                            ),
+              child: _CatalogResultsSection(onResetFilters: _resetFilters),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CatalogCategorySection extends ConsumerWidget {
+  const _CatalogCategorySection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categoriesAsync = ref.watch(categoriesProvider);
+    final selectedCatId = ref.watch(selectedCategoryIdProvider);
+
+    return categoriesAsync.when(
+      loading: () => const SizedBox(height: 42),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (categories) => _CatalogCategoryBar(
+        categories: categories,
+        selectedCatId: selectedCatId,
+        onSelect: (id) {
+          HapticFeedback.selectionClick();
+          ref.read(selectedCategoryIdProvider.notifier).select(id);
+        },
+      ),
+    );
+  }
+}
+
+class _CatalogSortSection extends ConsumerWidget {
+  const _CatalogSortSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selectedSort = ref.watch(productSortOptionProvider);
+    return _CatalogSortBar(
+      selectedSort: selectedSort,
+      onSelect: (opt) {
+        HapticFeedback.selectionClick();
+        ref.read(productSortOptionProvider.notifier).select(opt);
+      },
+    );
+  }
+}
+
+class _CatalogResultsSection extends ConsumerWidget {
+  final VoidCallback onResetFilters;
+
+  const _CatalogResultsSection({required this.onResetFilters});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final productsAsync = ref.watch(productsProvider);
+    final selectedCatId = ref.watch(selectedCategoryIdProvider);
+    final selectedSort = ref.watch(productSortOptionProvider);
+    final searchQuery = ref.watch(productSearchQueryProvider);
+    final hasActiveFilter = selectedCatId != 'all' ||
+        searchQuery.trim().isNotEmpty ||
+        selectedSort != ProductSortOption.recommended;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+    return AnimatedSwitcher(
+      duration:
+          disableAnimations ? Duration.zero : const Duration(milliseconds: 170),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: productsAsync.when(
+        loading: () => const Center(
+          key: ValueKey('loading'),
+          child: CircularProgressIndicator(color: _CatalogScreenState._coralOrange),
+        ),
+        error: (err, _) => _CatalogErrorState(
+          key: const ValueKey('error'),
+          errorText: '$err',
+          onRetry: () {
+            ref.read(catalogRepositoryProvider).clearCache();
+            ref.invalidate(allProductsProvider);
+          },
+        ),
+        data: (products) {
+          if (products.isEmpty) {
+            return _CatalogEmptyState(
+              key: const ValueKey('empty'),
+              onResetFilters: onResetFilters,
+            );
+          }
+
+          return RefreshIndicator(
+            key: ValueKey('$selectedCatId-${selectedSort.name}'),
+            color: _CatalogScreenState._coralOrange,
+            onRefresh: () async {
+              ref.read(catalogRepositoryProvider).clearCache();
+              ref.invalidate(allProductsProvider);
+              ref.invalidate(categoriesProvider);
+            },
+            child: CustomScrollView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'បង្ហាញ ${products.length} មុខម្ហូប',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: _CatalogScreenState._textMuted,
                           ),
                         ),
-                      );
-                    }
-
-                    return RefreshIndicator(
-                      key: ValueKey('$selectedCatId-${selectedSort.name}'),
-                      color: _coralOrange,
-                      onRefresh: () async {
-                        ref.read(catalogRepositoryProvider).clearCache();
-                        ref.invalidate(allProductsProvider);
-                        ref.invalidate(categoriesProvider);
-                      },
-                      child: CustomScrollView(
-                        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        slivers: [
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                        if (hasActiveFilter)
+                          InkWell(
+                            onTap: onResetFilters,
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF4ED),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  Icon(Icons.close_rounded,
+                                      size: 14,
+                                      color: _CatalogScreenState._coralOrange),
+                                  SizedBox(width: 4),
                                   Text(
-                                    'បង្ហាញ ${products.length} មុខម្ហូប',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
+                                    'សម្អាតតម្រង',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
-                                      color: _textMuted,
+                                      color: _CatalogScreenState._coralOrange,
                                     ),
                                   ),
-                                  if (hasActiveFilter)
-                                    InkWell(
-                                      onTap: _resetFilters,
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 10, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFFFF4ED),
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                        ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.close_rounded,
-                                                size: 14, color: _coralOrange),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'សម្អាតតម្រង',
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: _coralOrange,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
                                 ],
                               ),
                             ),
                           ),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                            sliver: SliverGrid(
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                childAspectRatio: 0.74,
-                                crossAxisSpacing: 12,
-                                mainAxisSpacing: 12,
-                              ),
-                              delegate: SliverChildBuilderDelegate(
-                                (context, index) =>
-                                    ProductCard(product: products[index]),
-                                childCount: products.length,
-                                addAutomaticKeepAlives: false,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                      ],
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  sliver: SliverGrid(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      childAspectRatio: 0.74,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => ProductCard(product: products[index]),
+                      childCount: products.length,
+                      addAutomaticKeepAlives: false,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CatalogErrorState extends StatelessWidget {
+  final String errorText;
+  final VoidCallback onRetry;
+
+  const _CatalogErrorState({
+    super.key,
+    required this.errorText,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: _CatalogScreenState._borderColor),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.wifi_off_rounded,
+                  size: 48, color: _CatalogScreenState._textMuted),
+              const SizedBox(height: 12),
+              Text(
+                'មិនអាចទាញទិន្នន័យបាន: $errorText',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: _CatalogScreenState._textMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _CatalogScreenState._coralOrange,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                ),
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('ព្យាយាមម្តងទៀត'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CatalogEmptyState extends StatelessWidget {
+  final VoidCallback onResetFilters;
+
+  const _CatalogEmptyState({
+    super.key,
+    required this.onResetFilters,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: _CatalogScreenState._borderColor),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFFF4ED),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.search_off_rounded,
+                  size: 40,
+                  color: _CatalogScreenState._coralOrange,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 14),
+              const Text(
+                'រកមិនឃើញមុខម្ហូបត្រូវគ្នាទេ',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.bold,
+                  color: _CatalogScreenState._textDark,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'សូមសាកល្បងពាក្យគន្លឹះផ្សេង ឬជ្រើសរើសប្រភេទទាំងអស់',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: 12.5, color: _CatalogScreenState._textMuted),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _CatalogScreenState._coralOrange,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                ),
+                onPressed: onResetFilters,
+                icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                label: const Text('បង្ហាញមុខម្ហូបទាំងអស់'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -419,27 +489,18 @@ class _CatalogCategoryBar extends StatelessWidget {
 
   static const Color _coralOrange = Color(0xFFF95620);
 
-  IconData _iconForCategory(String id) {
-    switch (id) {
-      case 'all':
-        return Icons.restaurant_rounded;
-      case 'specials':
-        return Icons.auto_awesome_rounded;
-      case 'beverages':
-        return Icons.local_cafe_rounded;
-      case 'soups':
-        return Icons.soup_kitchen_rounded;
-      case 'seafood':
-      case 'fish-crab':
-      case 'eel-frog':
-        return Icons.set_meal_rounded;
-      default:
-        return Icons.lunch_dining_rounded;
-    }
-  }
+  IconData _iconForCategory(String id) => switch (id) {
+        'all' => Icons.restaurant_rounded,
+        'specials' => Icons.auto_awesome_rounded,
+        'beverages' => Icons.local_cafe_rounded,
+        'soups' => Icons.soup_kitchen_rounded,
+        'seafood' || 'fish-crab' || 'eel-frog' => Icons.set_meal_rounded,
+        _ => Icons.lunch_dining_rounded,
+      };
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return SizedBox(
       height: 42,
       child: ListView.separated(
@@ -454,7 +515,9 @@ class _CatalogCategoryBar extends StatelessWidget {
             onTap: () => onSelect(cat.id),
             borderRadius: BorderRadius.circular(24),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.fromLTRB(5, 4, 13, 4),
               decoration: BoxDecoration(
@@ -537,6 +600,7 @@ class _CatalogSortBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return SizedBox(
       height: 32,
       child: ListView.separated(
@@ -549,7 +613,9 @@ class _CatalogSortBar extends StatelessWidget {
           return GestureDetector(
             onTap: () => onSelect(item.option),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
               decoration: BoxDecoration(

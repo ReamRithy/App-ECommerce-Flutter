@@ -50,9 +50,11 @@ class SecureStorageService {
   Future<void> clearAuth() async {
     _cachedToken = null;
     _tokenLoaded = true;
-    await _storage.delete(key: _keyToken);
-    await _storage.delete(key: _keyRefreshToken);
-    await _storage.delete(key: _keyUserId);
-    await _storage.delete(key: _keyCustomerUser);
+    await Future.wait([
+      _storage.delete(key: _keyToken),
+      _storage.delete(key: _keyRefreshToken),
+      _storage.delete(key: _keyUserId),
+      _storage.delete(key: _keyCustomerUser),
+    ]);
   }
 }

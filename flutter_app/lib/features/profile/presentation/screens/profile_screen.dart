@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -153,6 +154,8 @@ class ProfileScreen extends ConsumerWidget {
                             child: Image.asset(
                               'assets/images/phum_yeung_logo.jpg',
                               fit: BoxFit.cover,
+                              cacheWidth: 150,
+                              cacheHeight: 150,
                               errorBuilder: (_, _, _) => Container(
                                 color: AppTheme.primaryColor,
                                 child: const Icon(Icons.restaurant, color: Colors.white, size: 24),
@@ -655,7 +658,7 @@ class _ProfileQuickStatsRow extends ConsumerWidget {
 
     return Row(
       children: [
-        _statCard(
+        _ProfileStatCard(
           title: 'ការកុម្ម៉ង់',
           count: '$ordersCount',
           icon: Icons.receipt_long_rounded,
@@ -663,7 +666,7 @@ class _ProfileQuickStatsRow extends ConsumerWidget {
           onTap: () => context.push('/orders'),
         ),
         const SizedBox(width: 10),
-        _statCard(
+        _ProfileStatCard(
           title: 'ទំនិញពេញចិត្ត',
           count: '$wishlistCount',
           icon: Icons.favorite_rounded,
@@ -671,7 +674,7 @@ class _ProfileQuickStatsRow extends ConsumerWidget {
           onTap: () => context.go('/wishlist'),
         ),
         const SizedBox(width: 10),
-        _statCard(
+        _ProfileStatCard(
           title: 'ក្នុងកន្ត្រក',
           count: '$cartCount',
           icon: Icons.shopping_bag_rounded,
@@ -681,14 +684,25 @@ class _ProfileQuickStatsRow extends ConsumerWidget {
       ],
     );
   }
+}
 
-  Widget _statCard({
-    required String title,
-    required String count,
-    required IconData icon,
-    required Color iconColor,
-    required VoidCallback onTap,
-  }) {
+class _ProfileStatCard extends StatelessWidget {
+  final String title;
+  final String count;
+  final IconData icon;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  const _ProfileStatCard({
+    required this.title,
+    required this.count,
+    required this.icon,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Expanded(
       child: InkWell(
         onTap: onTap,
@@ -856,7 +870,7 @@ class _CustomerContactCardState extends ConsumerState<_CustomerContactCard> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _phoneController;
   late final TextEditingController _addressController;
-  bool _isSaving = false;
+  final ValueNotifier<bool> _isSavingNotifier = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -882,24 +896,27 @@ class _CustomerContactCardState extends ConsumerState<_CustomerContactCard> {
   void dispose() {
     _phoneController.dispose();
     _addressController.dispose();
+    _isSavingNotifier.dispose();
     super.dispose();
   }
 
   Future<void> _saveContact() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_isSavingNotifier.value) return;
 
     final phone = _phoneController.text.trim();
     final address = _addressController.text.trim();
 
-    setState(() => _isSaving = true);
+    _isSavingNotifier.value = true;
     final ok = await ref.read(customerAuthProvider.notifier).updateContactInfo(
           phone: phone,
           address: address,
         );
     if (!mounted) return;
-    setState(() => _isSaving = false);
+    _isSavingNotifier.value = false;
 
     if (ok) {
+      HapticFeedback.lightImpact();
       FocusScope.of(context).unfocus();
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1052,25 +1069,33 @@ class _CustomerContactCardState extends ConsumerState<_CustomerContactCard> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: _isSaving ? null : _saveContact,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.save_outlined, size: 18),
-                  label: Text(
-                    _isSaving ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកព័ត៌មាន',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                  ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: _isSavingNotifier,
+                  builder: (_, isSaving, _) {
+                    return ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: isSaving ? null : _saveContact,
+                      icon: isSaving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.save_outlined, size: 18),
+                      label: Text(
+                        isSaving ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកព័ត៌មាន',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13.5),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

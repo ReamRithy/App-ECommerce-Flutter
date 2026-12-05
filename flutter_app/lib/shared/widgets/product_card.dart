@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
@@ -28,7 +29,7 @@ class ProductCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final money = Money(amount: product.price);
     final isFav = ref.watch(
-      wishlistProvider.select((list) => list.any((p) => p.id == product.id)),
+      wishlistIdsProvider.select((ids) => ids.contains(product.id)),
     );
 
     return RepaintBoundary(
@@ -57,6 +58,7 @@ class ProductCard extends ConsumerWidget {
                         width: double.infinity,
                         height: double.infinity,
                         memCacheWidth: 360,
+                        memCacheHeight: 360,
                         fadeInDuration: const Duration(milliseconds: 90),
                         placeholder: (_, _) => const ColoredBox(color: _softSurface),
                         errorWidget: (_, _, _) => const ColoredBox(
@@ -94,7 +96,10 @@ class ProductCard extends ConsumerWidget {
                       top: 7,
                       right: 7,
                       child: GestureDetector(
-                        onTap: () => ref.read(wishlistProvider.notifier).toggleWishlist(product),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          ref.read(wishlistProvider.notifier).toggleWishlist(product);
+                        },
                         child: Container(
                           width: 28,
                           height: 28,
@@ -223,6 +228,7 @@ class ProductCard extends ConsumerWidget {
                     onTap: product.isOutOfStock
                         ? null
                         : () {
+                            HapticFeedback.lightImpact();
                             ref.read(cartProvider.notifier).addToCart(product);
                             ScaffoldMessenger.of(context).hideCurrentSnackBar();
                             ScaffoldMessenger.of(context).showSnackBar(

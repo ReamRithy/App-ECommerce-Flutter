@@ -25,16 +25,22 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   static const Color _textDark = Color(0xFF1A1D26);
   static const Color _textMuted = Color(0xFF8E95A2);
 
-  bool _isRefreshing = false;
+  final ValueNotifier<bool> _isRefreshingNotifier = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _isRefreshingNotifier.dispose();
+    super.dispose();
+  }
 
   Future<void> _refreshLiveStatus({bool showFeedback = true}) async {
-    if (_isRefreshing) return;
-    setState(() => _isRefreshing = true);
+    if (_isRefreshingNotifier.value) return;
+    _isRefreshingNotifier.value = true;
     final updated = await ref
         .read(ordersProvider.notifier)
         .refreshOrderById(widget.orderId);
     if (!mounted) return;
-    setState(() => _isRefreshing = false);
+    _isRefreshingNotifier.value = false;
 
     if (showFeedback && updated != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -50,6 +56,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   }
 
   Future<void> _copyOrderId(String id) async {
+    HapticFeedback.selectionClick();
     await Clipboard.setData(ClipboardData(text: id));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -141,7 +148,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 1. Top Ordered Item Card
-              _buildOrderedSummaryCard(order, money),
+              _OrderedSummaryCard(order: order, money: money),
               const SizedBox(height: 22),
 
               // 2. Order Details Section
@@ -154,7 +161,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              _buildOrderIdCard(order),
+              _OrderIdCard(
+                order: order,
+                onCopy: () => _copyOrderId(order.id),
+              ),
               const SizedBox(height: 22),
 
               // 3. Order Status Section
@@ -167,7 +177,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              _buildOrderStatusTimeline(order),
+              _OrderStatusTimeline(
+                order: order,
+                formatDateTime: _formatDateTime,
+              ),
               const SizedBox(height: 22),
 
               // 4. Additional Details (Address, Full Item Breakdown, Payment)
@@ -180,16 +193,28 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              _buildShippingAndPaymentCard(order, money),
+              _ShippingAndPaymentCard(order: order, money: money),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: _buildBottomBar(context, order),
+      bottomNavigationBar: _OrderDetailBottomBar(
+        order: order,
+        isRefreshingNotifier: _isRefreshingNotifier,
+        onRefresh: _refreshLiveStatus,
+      ),
     );
   }
+}
 
-  Widget _buildOrderedSummaryCard(OrderEntity order, Money money) {
+class _OrderedSummaryCard extends StatelessWidget {
+  final OrderEntity order;
+  final Money money;
+
+  const _OrderedSummaryCard({required this.order, required this.money});
+
+  @override
+  Widget build(BuildContext context) {
     final primaryItem = order.items.isNotEmpty ? order.items.first : null;
     final totalQty = order.items.fold<int>(0, (sum, i) => sum + i.quantity);
     final deliveryLabel =
@@ -200,7 +225,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _borderColor),
+        border: Border.all(color: _OrderDetailScreenState._borderColor),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -212,7 +237,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Left square rounded photo
           Stack(
             children: [
               ClipRRect(
@@ -224,28 +248,35 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         height: 92,
                         fit: BoxFit.cover,
                         memCacheWidth: 240,
+                        memCacheHeight: 240,
                         fadeInDuration: const Duration(milliseconds: 90),
-                        placeholder: (context, url) => Container(
+                        placeholder: (_, _) => Container(
                           width: 92,
                           height: 92,
-                          color: _softSurface,
-                          child: const Icon(Icons.restaurant, color: _textMuted),
+                          color: _OrderDetailScreenState._softSurface,
+                          child: const Icon(
+                            Icons.restaurant,
+                            color: _OrderDetailScreenState._textMuted,
+                          ),
                         ),
-                        errorWidget: (context, url, error) => Container(
+                        errorWidget: (_, _, _) => Container(
                           width: 92,
                           height: 92,
-                          color: _softSurface,
-                          child: const Icon(Icons.restaurant, color: _textMuted),
+                          color: _OrderDetailScreenState._softSurface,
+                          child: const Icon(
+                            Icons.restaurant,
+                            color: _OrderDetailScreenState._textMuted,
+                          ),
                         ),
                       )
                     : Container(
                         width: 92,
                         height: 92,
-                        color: _softSurface,
+                        color: _OrderDetailScreenState._softSurface,
                         child: const Icon(
                           Icons.fastfood_rounded,
                           size: 32,
-                          color: _coralOrange,
+                          color: _OrderDetailScreenState._coralOrange,
                         ),
                       ),
               ),
@@ -272,8 +303,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             ],
           ),
           const SizedBox(width: 14),
-
-          // Right details
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -285,7 +314,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   style: const TextStyle(
                     fontSize: 15.5,
                     fontWeight: FontWeight.w700,
-                    color: _textDark,
+                    color: _OrderDetailScreenState._textDark,
                     height: 1.25,
                   ),
                 ),
@@ -294,7 +323,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   '$deliveryLabel  •  ចំនួន : $totalQty',
                   style: const TextStyle(
                     fontSize: 12.5,
-                    color: _textMuted,
+                    color: _OrderDetailScreenState._textMuted,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -308,7 +337,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                       style: const TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
-                        color: _textDark,
+                        color: _OrderDetailScreenState._textDark,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -316,7 +345,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                       '(${money.format(targetCurrency: Currency.khr)})',
                       style: const TextStyle(
                         fontSize: 11.5,
-                        color: _textMuted,
+                        color: _OrderDetailScreenState._textMuted,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -328,7 +357,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: _textDark,
+                    color: _OrderDetailScreenState._textDark,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -337,15 +366,15 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   runSpacing: 6,
                   children: [
                     for (final item in order.items.take(3))
-                      _buildTagPill('${item.name} x${item.quantity}'),
+                      _OrderTagPill(text: '${item.name} x${item.quantity}'),
                     if (order.items.length > 3)
-                      _buildTagPill('+${order.items.length - 3} មុខទៀត'),
-                    _buildTagPill(
-                      order.paymentMethod == PaymentMethod.khqr
-                          ? 'Bakong KHQR'
-                          : (order.paymentMethod == PaymentMethod.cod
-                              ? 'ទូទាត់ពេលទទួល'
-                              : 'កាតធនាគារ'),
+                      _OrderTagPill(text: '+${order.items.length - 3} មុខទៀត'),
+                    _OrderTagPill(
+                      text: switch (order.paymentMethod) {
+                        PaymentMethod.khqr => 'Bakong KHQR',
+                        PaymentMethod.cod => 'ទូទាត់ពេលទទួល',
+                        PaymentMethod.card => 'កាតធនាគារ',
+                      },
                     ),
                   ],
                 ),
@@ -356,12 +385,19 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ),
     );
   }
+}
 
-  Widget _buildTagPill(String text) {
+class _OrderTagPill extends StatelessWidget {
+  final String text;
+
+  const _OrderTagPill({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: _softSurface,
+        color: _OrderDetailScreenState._softSurface,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
@@ -376,14 +412,22 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ),
     );
   }
+}
 
-  Widget _buildOrderIdCard(OrderEntity order) {
+class _OrderIdCard extends StatelessWidget {
+  final OrderEntity order;
+  final VoidCallback onCopy;
+
+  const _OrderIdCard({required this.order, required this.onCopy});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _borderColor),
+        border: Border.all(color: _OrderDetailScreenState._borderColor),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.025),
@@ -398,7 +442,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             width: 46,
             height: 46,
             decoration: const BoxDecoration(
-              color: _softSurface,
+              color: _OrderDetailScreenState._softSurface,
               shape: BoxShape.circle,
             ),
             child: Stack(
@@ -406,7 +450,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
               children: [
                 const Icon(
                   Icons.assignment_outlined,
-                  color: _textDark,
+                  color: _OrderDetailScreenState._textDark,
                   size: 22,
                 ),
                 Positioned(
@@ -416,9 +460,12 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     width: 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: _coralOrange,
+                      color: _OrderDetailScreenState._coralOrange,
                       shape: BoxShape.circle,
-                      border: Border.all(color: _softSurface, width: 1.5),
+                      border: Border.all(
+                        color: _OrderDetailScreenState._softSurface,
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
@@ -435,7 +482,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: _textDark,
+                    color: _OrderDetailScreenState._textDark,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -443,7 +490,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   '#${order.id}',
                   style: const TextStyle(
                     fontSize: 13,
-                    color: _textMuted,
+                    color: _OrderDetailScreenState._textMuted,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -451,37 +498,39 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             ),
           ),
           IconButton(
-            onPressed: () => _copyOrderId(order.id),
+            onPressed: onCopy,
             tooltip: 'ចម្លងលេខកូដ',
             icon: const Icon(
               Icons.copy_rounded,
               size: 18,
-              color: _textMuted,
+              color: _OrderDetailScreenState._textMuted,
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  int _resolveStepIndex(OrderStatus status) {
-    switch (status) {
-      case OrderStatus.pending:
-        return 0;
-      case OrderStatus.preparing:
-      case OrderStatus.processing:
-        return 1;
-      case OrderStatus.delivering:
-      case OrderStatus.shipped:
-        return 2;
-      case OrderStatus.delivered:
-        return 3;
-      case OrderStatus.cancelled:
-        return -1;
-    }
-  }
+class _OrderStatusTimeline extends StatelessWidget {
+  final OrderEntity order;
+  final String Function(DateTime) formatDateTime;
 
-  Widget _buildOrderStatusTimeline(OrderEntity order) {
+  const _OrderStatusTimeline({
+    required this.order,
+    required this.formatDateTime,
+  });
+
+  int _resolveStepIndex(OrderStatus status) => switch (status) {
+        OrderStatus.pending => 0,
+        OrderStatus.preparing || OrderStatus.processing => 1,
+        OrderStatus.delivering || OrderStatus.shipped => 2,
+        OrderStatus.delivered => 3,
+        OrderStatus.cancelled => -1,
+      };
+
+  @override
+  Widget build(BuildContext context) {
     if (order.status == OrderStatus.cancelled) {
       return Container(
         width: double.infinity,
@@ -521,8 +570,11 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _formatDateTime(order.createdAt),
-                    style: const TextStyle(fontSize: 12.5, color: _textMuted),
+                    formatDateTime(order.createdAt),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: _OrderDetailScreenState._textMuted,
+                    ),
                   ),
                 ],
               ),
@@ -538,27 +590,27 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     final steps = [
       (
         title: 'បានបញ្ជាទិញ',
-        subtitle: _formatDateTime(order.createdAt),
+        subtitle: formatDateTime(order.createdAt),
         icon: Icons.assignment_turned_in_outlined,
       ),
       (
         title: 'កំពុងចម្អិន',
         subtitle: currentStep >= 1
-            ? _formatDateTime(baseTime.add(const Duration(minutes: 5)))
+            ? formatDateTime(baseTime.add(const Duration(minutes: 5)))
             : 'រង់ចាំផ្ទះបាយទទួល',
         icon: Icons.inventory_2_outlined,
       ),
       (
         title: 'កំពុងដឹកជញ្ជូន',
         subtitle: currentStep >= 2
-            ? _formatDateTime(baseTime.add(const Duration(minutes: 15)))
+            ? formatDateTime(baseTime.add(const Duration(minutes: 15)))
             : 'រង់ចាំអ្នកដឹកជញ្ជូន',
         icon: Icons.delivery_dining_rounded,
       ),
       (
         title: 'បានទទួលរួចរាល់',
         subtitle: currentStep >= 3
-            ? _formatDateTime(baseTime.add(const Duration(minutes: 30)))
+            ? formatDateTime(baseTime.add(const Duration(minutes: 30)))
             : 'កំពុងរង់ចាំការប្រគល់ជូន',
         icon: Icons.check_circle_outline_rounded,
       ),
@@ -569,7 +621,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _borderColor),
+        border: Border.all(color: _OrderDetailScreenState._borderColor),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.025),
@@ -589,7 +641,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Left circle + vertical connector
                 SizedBox(
                   width: 24,
                   child: Column(
@@ -599,7 +650,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         height: 24,
                         decoration: BoxDecoration(
                           color: isDone
-                              ? _coralOrange
+                              ? _OrderDetailScreenState._coralOrange
                               : const Color(0xFFD9DCE3),
                           shape: BoxShape.circle,
                         ),
@@ -614,7 +665,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           child: Container(
                             width: 2.5,
                             color: isConnectorPassed
-                                ? _coralOrange
+                                ? _OrderDetailScreenState._coralOrange
                                 : const Color(0xFFE5E7EB),
                           ),
                         ),
@@ -622,8 +673,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                   ),
                 ),
                 const SizedBox(width: 14),
-
-                // Step text
                 Expanded(
                   child: Padding(
                     padding: EdgeInsets.only(bottom: isLast ? 0 : 28),
@@ -635,7 +684,9 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            color: isDone ? _textDark : const Color(0xFF9CA3AF),
+                            color: isDone
+                                ? _OrderDetailScreenState._textDark
+                                : const Color(0xFF9CA3AF),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -643,7 +694,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           step.subtitle,
                           style: const TextStyle(
                             fontSize: 12.5,
-                            color: _textMuted,
+                            color: _OrderDetailScreenState._textMuted,
                             fontWeight: FontWeight.w400,
                           ),
                         ),
@@ -651,8 +702,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     ),
                   ),
                 ),
-
-                // Right circular icon badge
                 Padding(
                   padding: EdgeInsets.only(bottom: isLast ? 0 : 22),
                   child: Align(
@@ -661,14 +710,14 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                       width: 42,
                       height: 42,
                       decoration: const BoxDecoration(
-                        color: _softSurface,
+                        color: _OrderDetailScreenState._softSurface,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
                         step.icon,
                         size: 20,
                         color: isDone
-                            ? _textDark
+                            ? _OrderDetailScreenState._textDark
                             : const Color(0xFF9CA3AF),
                       ),
                     ),
@@ -681,8 +730,16 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ),
     );
   }
+}
 
-  Widget _buildShippingAndPaymentCard(OrderEntity order, Money money) {
+class _ShippingAndPaymentCard extends StatelessWidget {
+  final OrderEntity order;
+  final Money money;
+
+  const _ShippingAndPaymentCard({required this.order, required this.money});
+
+  @override
+  Widget build(BuildContext context) {
     final name = order.shippingAddress['name']?.toString() ?? 'អតិថិជន';
     final phone = order.shippingAddress['phone']?.toString() ?? '-';
     final street = order.shippingAddress['street']?.toString() ?? '';
@@ -695,7 +752,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _borderColor),
+        border: Border.all(color: _OrderDetailScreenState._borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -706,13 +763,13 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 width: 36,
                 height: 36,
                 decoration: const BoxDecoration(
-                  color: _softSurface,
+                  color: _OrderDetailScreenState._softSurface,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.location_on_outlined,
                   size: 18,
-                  color: _coralOrange,
+                  color: _OrderDetailScreenState._coralOrange,
                 ),
               ),
               const SizedBox(width: 12),
@@ -725,7 +782,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 13.5,
-                        color: _textDark,
+                        color: _OrderDetailScreenState._textDark,
                       ),
                     ),
                     if (addressText.isNotEmpty) ...[
@@ -734,7 +791,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                         addressText,
                         style: const TextStyle(
                           fontSize: 12.5,
-                          color: _textMuted,
+                          color: _OrderDetailScreenState._textMuted,
                         ),
                       ),
                     ],
@@ -743,31 +800,46 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
               ),
             ],
           ),
-          const Divider(height: 24, color: _borderColor),
-          _infoRow('វិធីទូទាត់ប្រាក់', order.paymentMethodDisplay),
+          const Divider(
+            height: 24,
+            color: _OrderDetailScreenState._borderColor,
+          ),
+          _OrderInfoRow(
+            label: 'វិធីទូទាត់ប្រាក់',
+            value: order.paymentMethodDisplay,
+          ),
           const SizedBox(height: 10),
-          _infoRow(
-            'ស្ថានភាពបង់ប្រាក់',
-            order.paymentStatus == PaymentStatus.paid
+          _OrderInfoRow(
+            label: 'ស្ថានភាពបង់ប្រាក់',
+            value: order.paymentStatus == PaymentStatus.paid
                 ? 'បានបង់ប្រាក់រួច'
                 : 'មិនទាន់បង់ប្រាក់',
             valueColor: order.paymentStatus == PaymentStatus.paid
                 ? const Color(0xFF16A34A)
-                : _coralOrange,
+                : _OrderDetailScreenState._coralOrange,
           ),
           const SizedBox(height: 10),
-          _infoRow('តម្លៃមុខម្ហូបសរុប', '\$${order.subtotal.toStringAsFixed(2)}'),
+          _OrderInfoRow(
+            label: 'តម្លៃមុខម្ហូបសរុប',
+            value: '\$${order.subtotal.toStringAsFixed(2)}',
+          ),
           if (order.discount > 0) ...[
             const SizedBox(height: 10),
-            _infoRow(
-              'បញ្ចុះតម្លៃ',
-              '-\$${order.discount.toStringAsFixed(2)}',
+            _OrderInfoRow(
+              label: 'បញ្ចុះតម្លៃ',
+              value: '-\$${order.discount.toStringAsFixed(2)}',
               valueColor: const Color(0xFF16A34A),
             ),
           ],
           const SizedBox(height: 10),
-          _infoRow('ថ្លៃដឹកជញ្ជូន', '\$${order.shippingFee.toStringAsFixed(2)}'),
-          const Divider(height: 22, color: _borderColor),
+          _OrderInfoRow(
+            label: 'ថ្លៃដឹកជញ្ជូន',
+            value: '\$${order.shippingFee.toStringAsFixed(2)}',
+          ),
+          const Divider(
+            height: 22,
+            color: _OrderDetailScreenState._borderColor,
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -776,7 +848,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 15,
-                  color: _textDark,
+                  color: _OrderDetailScreenState._textDark,
                 ),
               ),
               Text(
@@ -784,7 +856,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
-                  color: _coralOrange,
+                  color: _OrderDetailScreenState._coralOrange,
                 ),
               ),
             ],
@@ -793,14 +865,30 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ),
     );
   }
+}
 
-  Widget _infoRow(String label, String value, {Color? valueColor}) {
+class _OrderInfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  const _OrderInfoRow({
+    required this.label,
+    required this.value,
+    this.valueColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           label,
-          style: const TextStyle(color: _textMuted, fontSize: 13),
+          style: const TextStyle(
+            color: _OrderDetailScreenState._textMuted,
+            fontSize: 13,
+          ),
         ),
         Flexible(
           child: Text(
@@ -808,7 +896,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             textAlign: TextAlign.end,
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              color: valueColor ?? _textDark,
+              color: valueColor ?? _OrderDetailScreenState._textDark,
               fontSize: 13,
             ),
           ),
@@ -816,15 +904,30 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       ],
     );
   }
+}
 
-  Widget _buildBottomBar(BuildContext context, OrderEntity order) {
+class _OrderDetailBottomBar extends StatelessWidget {
+  final OrderEntity order;
+  final ValueNotifier<bool> isRefreshingNotifier;
+  final VoidCallback onRefresh;
+
+  const _OrderDetailBottomBar({
+    required this.order,
+    required this.isRefreshingNotifier,
+    required this.onRefresh,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     final showKhqrPay = order.paymentStatus == PaymentStatus.unpaid &&
         order.paymentMethod == PaymentMethod.khqr;
 
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        border: const Border(top: BorderSide(color: _borderColor)),
+        border: const Border(
+          top: BorderSide(color: _OrderDetailScreenState._borderColor),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -856,9 +959,11 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     icon: const Icon(Icons.qr_code_scanner, size: 20),
                     label: const Text(
                       'បង់ប្រាក់ជាមួយ Bakong KHQR ឥឡូវនេះ',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                     ),
-                    onPressed: () => context.push('/khqr-payment', extra: order),
+                    onPressed: () =>
+                        context.push('/khqr-payment', extra: order),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -866,32 +971,37 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
               SizedBox(
                 width: double.infinity,
                 height: 52,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _coralOrange,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                  ),
-                  onPressed: _isRefreshing ? null : _refreshLiveStatus,
-                  child: _isRefreshing
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2.2,
-                          ),
-                        )
-                      : const Text(
-                          'តាមដានស្ថានភាពផ្ទាល់',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: isRefreshingNotifier,
+                  builder: (_, isRefreshing, _) {
+                    return ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _OrderDetailScreenState._coralOrange,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30),
                         ),
+                      ),
+                      onPressed: isRefreshing ? null : onRefresh,
+                      child: isRefreshing
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2.2,
+                              ),
+                            )
+                          : const Text(
+                              'តាមដានស្ថានភាពផ្ទាល់',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                    );
+                  },
                 ),
               ),
             ],
