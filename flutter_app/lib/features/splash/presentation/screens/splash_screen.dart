@@ -48,7 +48,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       ref.read(ordersProvider);
     });
 
-    _navigationTimer = Timer(const Duration(milliseconds: 1050), () {
+    _navigationTimer = Timer(const Duration(milliseconds: 700), () {
       if (mounted) {
         context.go('/');
       }

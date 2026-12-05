@@ -134,8 +134,8 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
         '/orders',
         data: payload,
         options: Options(
-          connectTimeout: const Duration(seconds: 15),
-          receiveTimeout: const Duration(seconds: 25),
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 12),
         ),
       );
 
