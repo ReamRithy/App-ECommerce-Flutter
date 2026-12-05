@@ -34,6 +34,17 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
   Future<void> _fetchOrders() async {
     try {
       final dio = ref.read(dioProvider);
+      try {
+        final myRes = await dio.get('/orders/my-orders');
+        if (myRes.statusCode == 200) {
+          final List raw = myRes.data['data'] ?? [];
+          state = raw.map((json) => OrderEntity.fromJson(json)).toList();
+          return;
+        }
+      } catch (_) {
+        // Fallback to general orders if unauthenticated
+      }
+
       final response = await dio.get('/orders');
       if (response.statusCode == 200) {
         final List raw = response.data['data'] ?? [];

@@ -8,7 +8,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
   CatalogRepositoryImpl(this.remoteDataSource);
 
-  static const Duration _cacheTtl = Duration(minutes: 2);
+  static const Duration _cacheTtl = Duration(minutes: 5);
 
   List<Product>? _cachedAllProducts;
   DateTime? _allProductsFetchedAt;

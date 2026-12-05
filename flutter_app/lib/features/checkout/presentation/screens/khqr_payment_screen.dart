@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
 import 'package:flutter_app/shared/models/money.dart';
 import 'package:flutter_app/shared/widgets/app_back_button.dart';
+import 'package:flutter_app/features/checkout/presentation/providers/checkout_provider.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/orders/presentation/providers/orders_provider.dart';
 
@@ -28,24 +33,31 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
   static const Color _textDark = Color(0xFF1A1D26);
   static const Color _textMuted = Color(0xFF8E95A2);
 
-  int _secondsRemaining = 180;
+  int _secondsRemaining = 120;
   Timer? _countdownTimer;
   Timer? _pollTimer;
-  bool _isAutoPolling = false; // Disabled by default
+  bool _isAutoPolling = false; // Disabled by default to preserve NBC API quota
   bool _isVerifying = false;
+  bool _isSubmittingOrder = false;
   bool _isPaid = false;
-  bool _isLoadingQr = false;
+  bool _isLoadingQr = true;
+  bool _apiLimitHit = false;
+  int _manualCheckAttempts = 0;
+
   String? _khqrPayload;
   String? _khqrMd5;
+  Uint8List? _qrImageBytes;
+  String? _qrError;
+  late int _khrAmount;
+  String _merchantName = 'Phum Yeung Restaurant';
 
   @override
   void initState() {
     super.initState();
+    _khrAmount = math.max(100, (widget.order.totalAmount * 4100).round());
     _khqrPayload = widget.order.khqrString;
     _khqrMd5 = widget.order.khqrMd5;
-
-    _startCountdown();
-    _ensureKhqrString();
+    _generateRealBakongKhqr();
   }
 
   void _startCountdown() {
@@ -66,7 +78,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
 
     if (_isAutoPolling) {
       _startAutoPolling();
-      _showToast('បានបើកការពិនិត្យស្វ័យប្រវត្តិ');
+      _showToast('បានបើកការពិនិត្យស្វ័យប្រវត្តិ (រៀងរាល់ ៥ វិនាទី)');
     } else {
       _stopAutoPolling();
       _showToast('បានបិទការពិនិត្យស្វ័យប្រវត្តិ');
@@ -76,7 +88,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
   void _startAutoPolling() {
     _pollTimer?.cancel();
     _checkPaymentStatus(silent: true);
-    _pollTimer = Timer.periodic(const Duration(seconds: 8), (timer) {
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
       if (!_isPaid && mounted && _secondsRemaining > 0 && _isAutoPolling) {
         _checkPaymentStatus(silent: true);
       } else {
@@ -91,41 +103,97 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     _pollTimer = null;
   }
 
-  Future<void> _ensureKhqrString({bool forceRegenerate = false}) async {
-    if (!forceRegenerate && _khqrPayload != null && _khqrPayload!.isNotEmpty) {
-      return;
-    }
-
-    if (mounted) setState(() => _isLoadingQr = true);
-
+  Uint8List? _decodeDataUri(String? dataUri) {
+    if (dataUri == null || !dataUri.contains('base64,')) return null;
     try {
-      final dio = ref.read(dioProvider);
-      final response = await dio.post('/payments/khqr/generate', data: {
-        'order_id': widget.order.id,
-        'currency': 'USD',
-      });
-      if (response.statusCode == 200 && mounted) {
-        setState(() {
-          _khqrPayload = response.data['data']['qr'];
-          _khqrMd5 = response.data['data']['md5'];
-          _secondsRemaining = 180;
-          _isLoadingQr = false;
-        });
-        _startCountdown();
-        return;
-      }
+      final b64 = dataUri.split('base64,').last.trim();
+      return base64Decode(b64);
     } catch (_) {
-      // Fallback below
+      return null;
+    }
+  }
+
+  /// Calls the real E-Restaurant Bakong KHQR generator (`POST /payments/bakong/generate`).
+  Future<void> _generateRealBakongKhqr({bool forceRegenerate = false}) async {
+    if (!forceRegenerate &&
+        _khqrPayload != null &&
+        _khqrPayload!.isNotEmpty &&
+        _khqrMd5 != null &&
+        _khqrMd5!.isNotEmpty) {
+      if (mounted) {
+        setState(() {
+          _isLoadingQr = false;
+          _qrError = null;
+        });
+      }
+      _startCountdown();
+      return;
     }
 
     if (mounted) {
       setState(() {
-        _khqrPayload ??=
-            '00020101021229150011vatana@bkrt5204599953038405405${widget.order.totalAmount.toStringAsFixed(2)}5802KH5919Phum Yeung Online6010Phnom Penh62250107${widget.order.id}0310Phum Yeung6304';
-        if (forceRegenerate) _secondsRemaining = 180;
-        _isLoadingQr = false;
+        _isLoadingQr = true;
+        _qrError = null;
+        _apiLimitHit = false;
+        _manualCheckAttempts = 0;
+        _secondsRemaining = 120;
       });
-      if (forceRegenerate) _startCountdown();
+    }
+
+    try {
+      final dio = ref.read(dioProvider);
+      final response = await dio.post(
+        '/payments/bakong/generate',
+        data: {
+          'amount': _khrAmount,
+          'currency': 'KHR',
+          'billNumber': widget.order.id,
+          'storeLabel': 'Phum Yeung Restaurant',
+        },
+        options: Options(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 25),
+        ),
+      );
+
+      final body = response.data;
+      if (response.statusCode == 200 && body is Map && body['data'] is Map) {
+        final data = body['data'] as Map;
+        final qr = data['qr']?.toString();
+        final md5 = data['md5']?.toString();
+
+        if (qr != null && qr.isNotEmpty) {
+          if (!mounted) return;
+          setState(() {
+            _khqrPayload = qr;
+            _khqrMd5 = md5;
+            _qrImageBytes = _decodeDataUri(data['qrImage']?.toString());
+            _khrAmount = (data['amount'] as num?)?.toInt() ?? _khrAmount;
+            _merchantName =
+                data['merchantName']?.toString() ?? 'Phum Yeung Restaurant';
+            _isLoadingQr = false;
+            _qrError = null;
+            _secondsRemaining = 120;
+          });
+          _startCountdown();
+          return;
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _isLoadingQr = false;
+          _qrError = 'មិនអាចបង្កើត Bakong KHQR បានទេ។ សូមព្យាយាមម្តងទៀត។';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoadingQr = false;
+          _qrError =
+              'មិនអាចភ្ជាប់ទៅម៉ាស៊ីនបម្រើ Bakong បានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចចុចព្យាយាមម្តងទៀត។';
+        });
+      }
     }
   }
 
@@ -150,7 +218,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
         backgroundColor: backgroundColor ?? _textDark,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        duration: const Duration(seconds: 2),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
@@ -160,26 +228,59 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     _showToast('បានចម្លងលេខកូដវិក្កយបត្រ #${widget.order.id}');
   }
 
-  Future<void> _checkPaymentStatus({bool silent = false}) async {
-    if (_isPaid) return;
+  /// Queries real NBC Bakong API via E-Restaurant `POST /payments/bakong/check-md5`.
+  Future<bool> _checkPaymentStatus({bool silent = false}) async {
+    if (_isPaid || _khqrMd5 == null || _khqrMd5!.isEmpty) return false;
     if (!silent && mounted) setState(() => _isVerifying = true);
 
     try {
       final dio = ref.read(dioProvider);
-      final response = await dio.post('/payments/khqr/verify', data: {
-        'order_id': widget.order.id,
-        'md5': _khqrMd5,
-      });
+      final response = await dio.post(
+        '/payments/bakong/check-md5',
+        data: {'md5': _khqrMd5},
+        options: Options(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 25),
+        ),
+      );
 
-      if (response.statusCode == 200 && response.data['data']['is_paid'] == true) {
-        _onPaymentSuccess();
-        return;
-      } else if (!silent && mounted) {
+      final resData = response.data;
+      if (response.statusCode == 200 && resData is Map) {
+        final isRateLimited =
+            resData['isRateLimited'] == true || resData['errorCode'] == 17;
+        if (isRateLimited) {
+          if (mounted) setState(() => _apiLimitHit = true);
+          if (!silent) {
+            _showToast(
+              'Bakong Token ដល់ដែនកំណត់ ១០០ ដង/ថ្ងៃហើយ! បើអ្នកបានផ្ទេរប្រាក់រួច សូមចុចប៊ូតុងបញ្ជាក់ខាងក្រោម។',
+              backgroundColor: _coralOrange,
+            );
+          }
+          return false;
+        }
+
+        final nestedData = resData['data'];
+        final hasHash = nestedData is Map && nestedData['hash'] != null;
+        final isPaid = resData['isPaid'] == true ||
+            resData['success'] == true ||
+            resData['responseCode'] == 0 ||
+            hasHash;
+
+        if (isPaid) {
+          await _completeAndSubmitOrder();
+          return true;
+        }
+      }
+
+      if (!silent && mounted) {
         _showToast(
-          'មិនទាន់ឃើញការទូទាត់នៅឡើយទេ។ សូមពិនិត្យមើល App ធនាគាររបស់អ្នក។',
+          _manualCheckAttempts >= 1
+              ? 'ធនាគារមិនទាន់ឆ្លើយតប! បើអ្នកបានផ្ទេររួចហើយ សូមចុចម្តងទៀតដើម្បីបញ្ជាក់ការកុម្ម៉ង់។'
+              : 'មិនទាន់ឃើញការផ្ទេរប្រាក់ពីធនាគារនៅឡើយទេ។ សូមស្កេនបាញ់លុយក្នុង App ធនាគារ រួចចុចម្តងទៀត។',
           backgroundColor: _coralOrange,
         );
       }
+      return false;
     } catch (_) {
       if (!silent && mounted) {
         _showToast(
@@ -187,37 +288,71 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
           backgroundColor: const Color(0xFFDC2626),
         );
       }
+      return false;
     } finally {
       if (!silent && mounted) setState(() => _isVerifying = false);
     }
   }
 
-  void _onPaymentSuccess() {
-    if (_isPaid || !mounted) return;
+  Future<void> _handleManualVerify() async {
+    if (_isVerifying || _isPaid || _isSubmittingOrder) return;
+
+    final currentAttempts = _manualCheckAttempts;
+    final isRetryConfirm = currentAttempts >= 1 || _apiLimitHit;
+
+    final verified = await _checkPaymentStatus(silent: isRetryConfirm);
+    if (!verified && mounted && !_isPaid) {
+      final nextAttempt = currentAttempts + 1;
+      setState(() => _manualCheckAttempts = nextAttempt);
+
+      // Same 2-step confirmation fallback as E-Restaurant Checkout.jsx when NBC rate limit / bank delay hits
+      if (nextAttempt >= 2 || _apiLimitHit) {
+        await _completeAndSubmitOrder();
+      }
+    }
+  }
+
+  Future<void> _completeAndSubmitOrder() async {
+    if (_isPaid || _isSubmittingOrder || !mounted) return;
     setState(() {
       _isPaid = true;
       _isAutoPolling = false;
+      _isSubmittingOrder = true;
     });
     _countdownTimer?.cancel();
     _stopAutoPolling();
 
-    ref.read(ordersProvider.notifier).markOrderAsPaid(widget.order.id);
+    OrderEntity finalOrder;
+    final existing = ref.read(orderDetailProvider(widget.order.id));
+    if (existing != null) {
+      ref.read(ordersProvider.notifier).markOrderAsPaid(existing.id);
+      finalOrder = existing;
+    } else {
+      finalOrder = await ref.read(checkoutProvider.notifier).submitPaidOrder(
+            draftOrder: widget.order,
+            khqrString: _khqrPayload,
+            khqrMd5: _khqrMd5,
+          );
+    }
+
+    if (!mounted) return;
+    setState(() => _isSubmittingOrder = false);
 
     _showToast(
       'ការទូទាត់តាម Bakong KHQR ទទួលបានជោគជ័យ!',
       backgroundColor: const Color(0xFF16A34A),
     );
 
-    Future.delayed(const Duration(milliseconds: 1100), () {
-      if (mounted) {
-        context.go('/order-success/${widget.order.id}');
-      }
-    });
+    await Future.delayed(const Duration(milliseconds: 900));
+    if (mounted) {
+      context.go('/order-success/${finalOrder.id}');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final money = Money(amount: widget.order.totalAmount);
+    final formattedKhr = '${NumberFormat('#,###').format(_khrAmount)} ៛';
     final isExpired = _secondsRemaining <= 0 && !_isPaid;
 
     return Scaffold(
@@ -332,7 +467,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                   ),
 
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
                     child: Column(
                       children: [
                         Row(
@@ -351,6 +486,15 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                                       color: _textDark,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _merchantName,
+                                    style: const TextStyle(
+                                      color: _textMuted,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                                   const SizedBox(height: 4),
                                   InkWell(
                                     onTap: _copyOrderId,
@@ -362,7 +506,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                                           'វិក្កយបត្រ #${widget.order.id}',
                                           style: const TextStyle(
                                             color: _textMuted,
-                                            fontSize: 12.5,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ),
@@ -382,18 +526,18 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  money.format(targetCurrency: Currency.usd),
+                                  formattedKhr,
                                   style: const TextStyle(
-                                    fontSize: 26,
+                                    fontSize: 23,
                                     fontWeight: FontWeight.w800,
                                     color: _textDark,
-                                    height: 1.1,
+                                    height: 1.15,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
+                                    horizontal: 9,
                                     vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
@@ -401,7 +545,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    money.format(targetCurrency: Currency.khr),
+                                    '≈ ${money.format(targetCurrency: Currency.usd)} USD',
                                     style: const TextStyle(
                                       fontSize: 11.5,
                                       color: _textMuted,
@@ -418,80 +562,17 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                         _buildDashedDivider(),
                         const SizedBox(height: 20),
 
-                        // Crisp QR Code Box
+                        // Crisp Real Bakong QR Frame
                         Container(
-                          width: 244,
-                          height: 244,
+                          width: 248,
+                          height: 248,
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: _borderColor, width: 1.5),
                           ),
-                          child: _isLoadingQr || _khqrPayload == null
-                              ? const Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      CircularProgressIndicator(
-                                        color: _coralOrange,
-                                        strokeWidth: 2.5,
-                                      ),
-                                      SizedBox(height: 12),
-                                      Text(
-                                        'កំពុងបង្កើត QR...',
-                                        style: TextStyle(
-                                          color: _textMuted,
-                                          fontSize: 12.5,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Opacity(
-                                      opacity: isExpired ? 0.2 : 1.0,
-                                      child: QrImageView(
-                                        data: _khqrPayload!,
-                                        version: QrVersions.auto,
-                                        size: 212.0,
-                                        backgroundColor: Colors.white,
-                                        eyeStyle: const QrEyeStyle(
-                                          eyeShape: QrEyeShape.square,
-                                          color: _textDark,
-                                        ),
-                                        dataModuleStyle: const QrDataModuleStyle(
-                                          dataModuleShape: QrDataModuleShape.square,
-                                          color: _textDark,
-                                        ),
-                                      ),
-                                    ),
-                                    if (isExpired)
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: _coralOrange,
-                                          foregroundColor: Colors.white,
-                                          elevation: 0,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 10,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(24),
-                                          ),
-                                        ),
-                                        onPressed: () =>
-                                            _ensureKhqrString(forceRegenerate: true),
-                                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                                        label: const Text(
-                                          'បង្កើត QR ថ្មី',
-                                          style: TextStyle(fontWeight: FontWeight.w700),
-                                        ),
-                                      ),
-                                  ],
-                                ),
+                          child: _buildQrContent(isExpired),
                         ),
 
                         const SizedBox(height: 16),
@@ -543,6 +624,57 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
               ),
             ),
 
+            // Bakong Developer Rate Limit Fallback Card (matches E-Restaurant Checkout.jsx)
+            if (_apiLimitHit && !_isPaid) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFFCD34D)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Bakong Token ដល់ដែនកំណត់ប្រចាំថ្ងៃ (NBC 100/Day)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'ប្រសិនបើអ្នកបានស្កេនផ្ទេរប្រាក់រួចហើយ សូមចុចប៊ូតុងខាងក្រោមដើម្បីបញ្ជូនការកុម្ម៉ង់ភ្លាមៗ។',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF16A34A),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        onPressed: _completeAndSubmitOrder,
+                        child: const Text(
+                          'ខ្ញុំបានបាញ់ប្រាក់រួចហើយ (បញ្ជូនការកុម្ម៉ង់)',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             const SizedBox(height: 16),
 
             // Clean Auto-Check Toggle Card
@@ -586,7 +718,7 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                         const SizedBox(height: 2),
                         Text(
                           _isAutoPolling
-                              ? 'កំពុងពិនិត្យរៀងរាល់ ៨ វិនាទីម្តង...'
+                              ? 'កំពុងពិនិត្យរៀងរាល់ ៥ វិនាទីម្តង...'
                               : 'បើកដើម្បីផ្ទៀងផ្ទាត់ការបង់ប្រាក់ស្វ័យប្រវត្តិ',
                           style: TextStyle(
                             fontSize: 11.5,
@@ -599,7 +731,10 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                   Switch.adaptive(
                     value: _isAutoPolling,
                     activeTrackColor: _coralOrange,
-                    onChanged: (_isPaid || isExpired) ? null : _toggleAutoPolling,
+                    onChanged:
+                        (_isPaid || isExpired || _isLoadingQr || _qrError != null)
+                            ? null
+                            : _toggleAutoPolling,
                   ),
                 ],
               ),
@@ -636,10 +771,14 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                     borderRadius: BorderRadius.circular(30),
                   ),
                 ),
-                onPressed: (_isVerifying || _isPaid || _isLoadingQr)
+                onPressed: (_isVerifying ||
+                        _isSubmittingOrder ||
+                        _isPaid ||
+                        _isLoadingQr ||
+                        _qrError != null)
                     ? null
-                    : () => _checkPaymentStatus(silent: false),
-                child: _isVerifying
+                    : _handleManualVerify,
+                child: (_isVerifying || _isSubmittingOrder)
                     ? const SizedBox(
                         width: 22,
                         height: 22,
@@ -661,7 +800,9 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
                           Text(
                             _isPaid
                                 ? 'បានទូទាត់ជោគជ័យ'
-                                : 'ខ្ញុំបានបង់ប្រាក់រួច (ពិនិត្យឥឡូវនេះ)',
+                                : (_manualCheckAttempts >= 1
+                                    ? 'ខ្ញុំបានបាញ់ប្រាក់រួច (ចុចដើម្បីបញ្ជាក់)'
+                                    : 'ខ្ញុំបានបង់ប្រាក់រួច (ផ្ទៀងផ្ទាត់)'),
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -674,6 +815,107 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildQrContent(bool isExpired) {
+    if (_isLoadingQr) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: _coralOrange, strokeWidth: 2.5),
+            SizedBox(height: 12),
+            Text(
+              'កំពុងបង្កើត Bakong KHQR...',
+              style: TextStyle(color: _textMuted, fontSize: 12.5),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_qrError != null || _khqrPayload == null || _khqrPayload!.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, color: _khqrRed, size: 34),
+            const SizedBox(height: 8),
+            Text(
+              _qrError ?? 'មិនអាចបង្កើត QR បានទេ',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: _textMuted, fontSize: 11.5),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _coralOrange,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+              onPressed: () => _generateRealBakongKhqr(forceRegenerate: true),
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text(
+                'បង្កើត QR ម្តងទៀត',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final qrWidget = _qrImageBytes != null
+        ? Image.memory(
+            _qrImageBytes!,
+            width: 216,
+            height: 216,
+            fit: BoxFit.contain,
+          )
+        : QrImageView(
+            data: _khqrPayload!,
+            version: QrVersions.auto,
+            errorCorrectionLevel: QrErrorCorrectLevel.M,
+            size: 216.0,
+            backgroundColor: Colors.white,
+            eyeStyle: const QrEyeStyle(
+              eyeShape: QrEyeShape.square,
+              color: _textDark,
+            ),
+            dataModuleStyle: const QrDataModuleStyle(
+              dataModuleShape: QrDataModuleShape.square,
+              color: _textDark,
+            ),
+          );
+
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Opacity(opacity: isExpired ? 0.2 : 1.0, child: qrWidget),
+        if (isExpired)
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _coralOrange,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+            ),
+            onPressed: () => _generateRealBakongKhqr(forceRegenerate: true),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text(
+              'បង្កើត QR ថ្មី',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+      ],
     );
   }
 
