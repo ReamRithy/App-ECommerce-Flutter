@@ -70,8 +70,7 @@ Project-Final/
 │   │   │   ├── checkout/           # Delivery address, payment options
 │   │   │   ├── orders/             # Order tracking timeline & history
 │   │   │   ├── product_detail/     # Dish details, spice levels, add-to-cart
-│   │   │   ├── profile/            # Customer profile & store info
-│   │   │   └── scan/               # QR Code scanner
+│   │   │   └── profile/            # Customer profile & store info
 │   │   └── shared/
 │   │       ├── models/money.dart   # Dual Currency Helper ($ & ៛)
 │   │       └── widgets/            # ProductCard, BottomNavigationBar...

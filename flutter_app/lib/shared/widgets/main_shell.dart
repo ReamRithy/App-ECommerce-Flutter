@@ -23,11 +23,23 @@ class MainShell extends StatelessWidget {
     return Scaffold(
       body: navigationShell,
       bottomNavigationBar: Container(
-        color: Colors.white,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: const Border(
+            top: BorderSide(color: AppTheme.borderColor, width: 1),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.045),
+              blurRadius: 14,
+              offset: const Offset(0, -4),
+            ),
+          ],
+        ),
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 60,
+            height: 64,
             child: Row(
               children: [
                 Expanded(
@@ -50,17 +62,6 @@ class MainShell extends StatelessWidget {
                     onTap: () => _onItemTapped(1),
                   ),
                 ),
-                // Center Scan to Find Product
-                Expanded(
-                  child: _NavBarItem(
-                    index: 2,
-                    selectedIndex: selectedIndex,
-                    label: 'ស្កេន',
-                    activeIcon: Icons.qr_code_scanner_rounded,
-                    inactiveIcon: Icons.qr_code_scanner_outlined,
-                    onTap: () => _onItemTapped(2),
-                  ),
-                ),
                 // Wishlist (ចូលចិត្ត) - isolated Consumer so badge updates don't rebuild all tabs
                 Expanded(
                   child: Consumer(
@@ -69,26 +70,26 @@ class MainShell extends StatelessWidget {
                         wishlistProvider.select((list) => list.length),
                       );
                       return _NavBarItem(
-                        index: 3,
+                        index: 2,
                         selectedIndex: selectedIndex,
                         label: 'ចូលចិត្ត',
                         activeIcon: Icons.favorite_rounded,
                         inactiveIcon: Icons.favorite_outline_rounded,
                         badgeCount: wishlistCount,
                         badgeColor: Colors.red.shade600,
-                        onTap: () => _onItemTapped(3),
+                        onTap: () => _onItemTapped(2),
                       );
                     },
                   ),
                 ),
                 Expanded(
                   child: _NavBarItem(
-                    index: 4,
+                    index: 3,
                     selectedIndex: selectedIndex,
                     label: 'គណនី',
                     activeIcon: Icons.person_rounded,
                     inactiveIcon: Icons.person_outline_rounded,
-                    onTap: () => _onItemTapped(4),
+                    onTap: () => _onItemTapped(3),
                   ),
                 ),
               ],
@@ -155,23 +156,27 @@ class _NavBarItemState extends State<_NavBarItem> {
                 clipBehavior: Clip.none,
                 alignment: Alignment.center,
                 children: [
-                  // Smooth Animated Icon: only color change and subtle scale
-                  AnimatedScale(
-                    scale: isSelected ? 1.12 : 1.0,
+                  // Smooth Animated Pill + Icon
+                  AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isSelected ? AppTheme.primarySubtle : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     child: Icon(
                       isSelected ? widget.activeIcon : widget.inactiveIcon,
                       color: iconColor,
-                      size: 24,
+                      size: 22,
                     ),
                   ),
 
                   // Badge Counter for Favorites
                   if (widget.badgeCount > 0)
                     Positioned(
-                      top: -4,
-                      right: -10,
+                      top: -2,
+                      right: 2,
                       child: AnimatedScale(
                         scale: widget.badgeCount > 0 ? 1.0 : 0.0,
                         duration: const Duration(milliseconds: 200),

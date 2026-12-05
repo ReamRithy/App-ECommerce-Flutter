@@ -1,579 +1,324 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_app/core/theme/app_theme.dart';
+import 'package:flutter_app/features/auth/presentation/providers/customer_auth_provider.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
 import 'package:flutter_app/features/catalog/domain/entities/category.dart';
+import 'package:flutter_app/features/catalog/domain/entities/product.dart';
 import 'package:flutter_app/features/catalog/presentation/providers/catalog_provider.dart';
-import 'package:flutter_app/shared/widgets/product_card.dart';
+import 'package:flutter_app/features/wishlist/presentation/providers/wishlist_provider.dart';
+import 'package:flutter_app/shared/models/money.dart';
 
-class HomeScreen extends ConsumerWidget {
+const Color _kAccentOrange = Color(0xFFF95620);
+const Color _kAccentOrangeDark = Color(0xFFE04312);
+const Color _kCanvasBg = Color(0xFFF9F9FB);
+const Color _kBadgeGreen = Color(0xFF52B756);
+const Color _kTextPrimary = Color(0xFF1A1A1A);
+const Color _kTextSecondary = Color(0xFF8E929B);
+
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final PageController _offerController = PageController();
+  int _currentOfferIndex = 0;
+
+  @override
+  void dispose() {
+    _offerController.dispose();
+    super.dispose();
+  }
+
+  void _copyPromoAndGo(BuildContext context, String code) {
+    Clipboard.setData(ClipboardData(text: code));
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('🎁 បានចម្លងកូដបញ្ចុះតម្លៃ $code រួចរាល់!'),
+        backgroundColor: _kAccentOrange,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final productsAsync = ref.watch(productsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
     final featuredAsync = ref.watch(featuredDishesProvider);
     final selectedCatId = ref.watch(selectedCategoryIdProvider);
+    final customerAuth = ref.watch(customerAuthProvider);
+
+    final locationText = customerAuth.user?.address.isNotEmpty == true
+        ? customerAuth.user!.address
+        : 'ភ្នំពេញ, កម្ពុជា';
 
     return Scaffold(
-      backgroundColor: AppTheme.backgroundColor,
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: const _BrandHeader(),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.search_rounded, color: AppTheme.textDark),
-            tooltip: 'ស្វែងរកមុខម្ហូប',
-            onPressed: () => context.go('/catalog'),
-          ),
-          IconButton(
-            icon: const Icon(Icons.qr_code_scanner_rounded, color: AppTheme.textDark),
-            tooltip: 'ស្កេនកូដម្ហូប',
-            onPressed: () => context.go('/scan'),
-          ),
-          const _HomeCartButton(),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: RefreshIndicator(
-        color: AppTheme.primaryColor,
-        onRefresh: () async {
-          ref.read(catalogRepositoryProvider).clearCache();
-          ref.invalidate(productsProvider);
-          ref.invalidate(categoriesProvider);
-          ref.invalidate(featuredDishesProvider);
-        },
-        child: CustomScrollView(
-          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 1. Editorial Khmer Royal Hero Banner
-                    _HeroShowcaseCard(
-                      onBrowseMenu: () => context.go('/catalog'),
-                      onTrackOrder: () => context.push('/orders'),
-                    ),
-                    const SizedBox(height: 14),
+      backgroundColor: _kCanvasBg,
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          color: _kAccentOrange,
+          onRefresh: () async {
+            ref.read(catalogRepositoryProvider).clearCache();
+            ref.invalidate(productsProvider);
+            ref.invalidate(categoriesProvider);
+            ref.invalidate(featuredDishesProvider);
+          },
+          child: CustomScrollView(
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 1. Top Location Header + Circular Avatar & Bell/Cart
+                      _TopLocationHeader(
+                        userName: customerAuth.user?.name,
+                        locationText: locationText,
+                        onProfileTap: () => context.go('/profile'),
+                        onLocationTap: () {
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('📍 ទីតាំងដឹកជញ្ជូន៖ $locationText'),
+                              backgroundColor: _kAccentOrange,
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        onOrdersTap: () => context.push('/orders'),
+                      ),
+                      const SizedBox(height: 16),
 
-                    // 2. Quick Action Bento Cards (Menu, Scan, Orders)
-                    _QuickActionsRow(
-                      onMenuTap: () => context.go('/catalog'),
-                      onScanTap: () => context.go('/scan'),
-                      onOrdersTap: () => context.push('/orders'),
-                    ),
-                    const SizedBox(height: 14),
+                      // 2. Pill Search Bar + Circular Orange Filter Button
+                      _SearchAndFilterRow(
+                        onSearchTap: () => context.go('/catalog'),
+                        onFilterTap: () => context.go('/catalog'),
+                      ),
+                      const SizedBox(height: 20),
 
-                    // 3. Compact Promo & Voucher Card
-                    const _PromoVoucherCard(),
-                    const SizedBox(height: 22),
-
-                    // 4. Chef's Specials Spotlight Carousel
-                    _SectionHeader(
-                      title: 'មុខម្ហូបប្រចាំហាង',
-                      subtitle: 'រសជាតិពេញនិយមណែនាំដោយចុងភៅ',
-                      icon: Icons.workspace_premium_rounded,
-                      iconColor: AppTheme.secondaryDark,
-                      actionLabel: 'មើលទាំងអស់',
-                      onAction: () => context.go('/catalog'),
-                    ),
-                    const SizedBox(height: 12),
-                    featuredAsync.when(
-                      loading: () => const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: CircularProgressIndicator(),
+                      // 3. Exclusive Offers Header + Swipeable Orange Banner + Dots
+                      _RefSectionHeader(
+                        title: 'ប្រូម៉ូសិនពិសេស',
+                        actionLabel: 'មើលទាំងអស់',
+                        onAction: () => context.go('/catalog'),
+                      ),
+                      const SizedBox(height: 12),
+                      featuredAsync.when(
+                        loading: () => const _OfferBannerSkeleton(),
+                        error: (_, _) => _ExclusiveOffersCarousel(
+                          dishes: productsAsync.asData?.value ?? const [],
+                          controller: _offerController,
+                          currentIndex: _currentOfferIndex,
+                          onPageChanged: (idx) => setState(() => _currentOfferIndex = idx),
+                          onGetNow: (code) => _copyPromoAndGo(context, code),
+                        ),
+                        data: (featured) => _ExclusiveOffersCarousel(
+                          dishes: featured.isNotEmpty
+                              ? featured
+                              : (productsAsync.asData?.value ?? const []),
+                          controller: _offerController,
+                          currentIndex: _currentOfferIndex,
+                          onPageChanged: (idx) => setState(() => _currentOfferIndex = idx),
+                          onGetNow: (code) => _copyPromoAndGo(context, code),
                         ),
                       ),
-                      error: (_, _) => const SizedBox.shrink(),
-                      data: (featuredDishes) {
-                        if (featuredDishes.isEmpty) return const SizedBox.shrink();
-                        final count = featuredDishes.length > 8 ? 8 : featuredDishes.length;
-                        return SizedBox(
-                          height: 244,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            scrollCacheExtent: const ScrollCacheExtent.pixels(400),
-                            itemCount: count,
-                            separatorBuilder: (_, _) => const SizedBox(width: 12),
-                            itemBuilder: (context, index) => SizedBox(
-                              width: 175,
-                              child: ProductCard(product: featuredDishes[index]),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 20),
 
-                    // 5. Interactive Category Filter attached directly to Menu Grid
-                    _SectionHeader(
-                      title: 'ម៉ឺនុយម្ហូបតាមប្រភេទ',
-                      subtitle: 'ជ្រើសរើសប្រភេទដើម្បីបង្ហាញមុខម្ហូបភ្លាមៗ',
-                      icon: Icons.restaurant_menu_rounded,
-                      iconColor: AppTheme.primaryColor,
-                      actionLabel: 'ចូលកាតាឡុក',
-                      onAction: () => context.go('/catalog'),
-                    ),
-                    const SizedBox(height: 12),
-                    categoriesAsync.when(
-                      loading: () => const SizedBox(
-                        height: 44,
-                        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                      // 4. Explore Categories Header + Pill Chips
+                      _RefSectionHeader(
+                        title: 'ប្រភេទមុខម្ហូប',
+                        actionLabel: 'មើលទាំងអស់',
+                        onAction: () => context.go('/catalog'),
                       ),
-                      error: (_, _) => const SizedBox.shrink(),
-                      data: (categories) => _CategoryChipsRow(
-                        categories: categories,
-                        selectedCatId: selectedCatId,
-                        onSelect: (id) =>
-                            ref.read(selectedCategoryIdProvider.notifier).select(id),
+                      const SizedBox(height: 12),
+                      categoriesAsync.when(
+                        loading: () => const SizedBox(
+                          height: 46,
+                          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                        ),
+                        error: (_, _) => const SizedBox.shrink(),
+                        data: (categories) => _PillCategoriesBar(
+                          categories: categories,
+                          selectedCatId: selectedCatId,
+                          onSelect: (id) =>
+                              ref.read(selectedCategoryIdProvider.notifier).select(id),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
+                      const SizedBox(height: 22),
+
+                      // 5. Popular Dishes Header + Horizontal Cards
+                      _RefSectionHeader(
+                        title: 'មុខម្ហូបពេញនិយម',
+                        actionLabel: 'មើលទាំងអស់',
+                        onAction: () => context.go('/catalog'),
+                      ),
+                      const SizedBox(height: 12),
+                      featuredAsync.when(
+                        loading: () => const SizedBox(
+                          height: 215,
+                          child: Center(
+                            child: CircularProgressIndicator(color: _kAccentOrange),
+                          ),
+                        ),
+                        error: (_, _) => const SizedBox.shrink(),
+                        data: (featured) {
+                          final fallbackProducts = productsAsync.asData?.value ?? const <Product>[];
+                          final popularSource = featured.isNotEmpty ? featured : fallbackProducts;
+                          if (popularSource.isEmpty) return const SizedBox.shrink();
+                          final popularList = popularSource.take(8).toList();
+                          return SizedBox(
+                            height: 218,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+                              itemCount: popularList.length,
+                              separatorBuilder: (_, _) => const SizedBox(width: 12),
+                              itemBuilder: (context, index) {
+                                final dish = popularList[index];
+                                return SizedBox(
+                                  width: 190,
+                                  child: _ReferenceDishCard(
+                                    product: dish,
+                                    discountLabel: index.isEven ? 'បញ្ចុះ 20%' : 'បញ្ចុះ 10%',
+                                    onTap: () => context.push('/product/${dish.id}'),
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 22),
+
+                      // 6. All Menu Dishes Header (Filtered by Selected Category Pill)
+                      _RefSectionHeader(
+                        title: 'មុខម្ហូបទាំងអស់',
+                        actionLabel: 'មើលទាំងអស់',
+                        onAction: () => context.go('/catalog'),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            // 6. Lazy Menu Grid
-            ...productsAsync.when(
-              loading: () => const [
-                SliverToBoxAdapter(
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: CircularProgressIndicator(),
-                    ),
-                  ),
-                ),
-              ],
-              error: (err, _) => [
-                SliverToBoxAdapter(
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        children: [
-                          const Icon(Icons.wifi_off_rounded, size: 42, color: AppTheme.textMuted),
-                          const SizedBox(height: 8),
-                          Text(
-                            'មិនអាចទាញទិន្នន័យបាន: $err',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: AppTheme.textMuted),
-                          ),
-                          const SizedBox(height: 10),
-                          ElevatedButton.icon(
-                            onPressed: () {
-                              ref.read(catalogRepositoryProvider).clearCache();
-                              ref.invalidate(productsProvider);
-                            },
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('ព្យាយាមម្តងទៀត'),
-                          ),
-                        ],
+              // 7. Lazy 2-Column Grid using the clean Reference Dish Card
+              ...productsAsync.when(
+                loading: () => const [
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(color: _kAccentOrange),
                       ),
                     ),
                   ),
-                ),
-              ],
-              data: (products) {
-                if (products.isEmpty) {
-                  return const [
-                    SliverToBoxAdapter(
-                      child: Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(40),
-                          child: Text(
-                            'មិនមានមុខម្ហូបក្នុងប្រភេទនេះនៅឡើយទេ',
-                            style: TextStyle(color: AppTheme.textMuted),
+                ],
+                error: (err, _) => [
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.wifi_off_rounded, size: 42, color: _kTextSecondary),
+                            const SizedBox(height: 8),
+                            Text(
+                              'មិនអាចទាញទិន្នន័យបាន: $err',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: _kTextSecondary),
+                            ),
+                            const SizedBox(height: 10),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(backgroundColor: _kAccentOrange),
+                              onPressed: () {
+                                ref.read(catalogRepositoryProvider).clearCache();
+                                ref.invalidate(productsProvider);
+                              },
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('ព្យាយាមម្តងទៀត'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                data: (products) {
+                  if (products.isEmpty) {
+                    return const [
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(40),
+                            child: Text(
+                              'មិនមានមុខម្ហូបក្នុងប្រភេទនេះនៅឡើយទេ',
+                              style: TextStyle(color: _kTextSecondary),
+                            ),
                           ),
+                        ),
+                      ),
+                    ];
+                  }
+                  final count = products.length > 10 ? 10 : products.length;
+                  return [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
+                      sliver: SliverGrid(
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          childAspectRatio: 0.78,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                        ),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final dish = products[index];
+                            return _ReferenceDishCard(
+                              product: dish,
+                              discountLabel: dish.isFeatured ? 'លក់ដាច់' : null,
+                              onTap: () => context.push('/product/${dish.id}'),
+                            );
+                          },
+                          childCount: count,
                         ),
                       ),
                     ),
                   ];
-                }
-                final count = products.length > 12 ? 12 : products.length;
-                return [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                    sliver: SliverGrid(
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        childAspectRatio: 0.68,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                      ),
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) => ProductCard(product: products[index]),
-                        childCount: count,
-                      ),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppTheme.primaryColor,
-                          side: const BorderSide(color: AppTheme.primaryColor),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        onPressed: () => context.go('/catalog'),
-                        icon: const Icon(Icons.explore_outlined, size: 18),
-                        label: Text(
-                          products.length > 12
-                              ? 'មើលមុខម្ហូបទាំងអស់ (${products.length} មុខ)'
-                              : 'បើកទំព័រមុខម្ហូបពេញលេញ',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                        ),
-                      ),
-                    ),
-                  ),
-                ];
-              },
-            ),
-
-            // 7. Restaurant Story, Quality Promise & Kitchen Info Footer
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(16, 0, 16, 28),
-                child: _KitchenInfoFooterCard(),
+                },
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _BrandHeader extends StatelessWidget {
-  const _BrandHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: AppTheme.secondaryColor, width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: ClipOval(
-            child: Image.asset(
-              'assets/images/phum_yeung_logo.jpg',
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(
-                color: AppTheme.primaryColor,
-                child: const Icon(Icons.restaurant, color: Colors.white, size: 22),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'ភោជនីយដ្ឋាន ភូមិយើង',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15.5,
-                  color: AppTheme.textDark,
-                ),
-              ),
-              Row(
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: AppTheme.accentColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  const Expanded(
-                    child: Text(
-                      'បើកបម្រើរៀងរាល់ថ្ងៃ • 07:00 - 21:00',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.textMuted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _HeroShowcaseCard extends StatelessWidget {
-  final VoidCallback onBrowseMenu;
-  final VoidCallback onTrackOrder;
-
-  const _HeroShowcaseCard({
-    required this.onBrowseMenu,
-    required this.onTrackOrder,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [AppTheme.primaryDark, AppTheme.primaryColor, Color(0xFF9C1633)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          border: Border.all(
-            color: AppTheme.secondaryColor.withValues(alpha: 0.45),
-            width: 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppTheme.primaryColor.withValues(alpha: 0.28),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -28,
-              top: -28,
-              child: Container(
-                width: 135,
-                height: 135,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppTheme.secondaryLight.withValues(alpha: 0.14),
-                ),
-              ),
-            ),
-            Positioned(
-              left: -24,
-              bottom: -36,
-              child: Container(
-                width: 110,
-                height: 110,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.06),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            Icon(Icons.auto_awesome, color: AppTheme.secondaryLight, size: 13),
-                            SizedBox(width: 5),
-                            Text(
-                              'ស្នាដៃចុងភៅខ្មែរពិតៗ',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: AppTheme.secondaryColor.withValues(alpha: 0.24),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppTheme.secondaryLight.withValues(alpha: 0.5)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            Icon(Icons.delivery_dining_rounded,
-                                color: AppTheme.secondaryLight, size: 14),
-                            SizedBox(width: 4),
-                            Text(
-                              '២៥-៣៥ នាទី',
-                              style: TextStyle(
-                                color: AppTheme.secondaryLight,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'ម្ហូបខ្មែរប្រពៃណី\nចម្អិនថ្មីៗរាល់ថ្ងៃ',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      height: 1.32,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'ជ្រើសរើសមុខម្ហូបបុរាណ និងម្ហូបពិសេសប្រចាំហាង វេចខ្ចប់រក្សាកម្ដៅ និងទូទាត់ងាយស្រួលតាម Bakong KHQR ។',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12.5,
-                      height: 1.45,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.secondaryColor,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            elevation: 2,
-                          ),
-                          onPressed: onBrowseMenu,
-                          icon: const Icon(Icons.restaurant_menu, size: 17),
-                          label: const Text(
-                            'បើកម៉ឺនុយទាំងអស់',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Colors.white70, width: 1.3),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          onPressed: onTrackOrder,
-                          icon: const Icon(Icons.local_shipping_outlined, size: 17),
-                          label: const Text(
-                            'តាមដានការកុម្ម៉ង់',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _heroHighlight('១៦០+ មុខ', 'មុខម្ហូបខ្មែរ'),
-                        Container(width: 1, height: 24, color: Colors.white24),
-                        _heroHighlight('១០០%', 'គ្រឿងផ្សំស្រស់'),
-                        Container(width: 1, height: 24, color: Colors.white24),
-                        _heroHighlight('KHQR', 'ទូទាត់រហ័ស'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _heroHighlight(String title, String subtitle) {
-    return Column(
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: AppTheme.secondaryLight,
-            fontSize: 14,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          subtitle,
-          style: const TextStyle(color: Colors.white70, fontSize: 10.5),
-        ),
-      ],
-    );
-  }
-}
-
-class _QuickActionsRow extends StatelessWidget {
-  final VoidCallback onMenuTap;
-  final VoidCallback onScanTap;
+class _TopLocationHeader extends StatelessWidget {
+  final String? userName;
+  final String locationText;
+  final VoidCallback onProfileTap;
+  final VoidCallback onLocationTap;
   final VoidCallback onOrdersTap;
 
-  const _QuickActionsRow({
-    required this.onMenuTap,
-    required this.onScanTap,
+  const _TopLocationHeader({
+    required this.userName,
+    required this.locationText,
+    required this.onProfileTap,
+    required this.onLocationTap,
     required this.onOrdersTap,
   });
 
@@ -581,33 +326,268 @@ class _QuickActionsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
+        // Circular Profile / Restaurant Avatar
+        GestureDetector(
+          onTap: onProfileTap,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white,
+              border: Border.all(color: Colors.white, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: ClipOval(
+              child: userName != null && userName!.isNotEmpty
+                  ? Container(
+                      color: _kAccentOrange,
+                      alignment: Alignment.center,
+                      child: Text(
+                        userName![0].toUpperCase(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                        ),
+                      ),
+                    )
+                  : Image.asset(
+                      'assets/images/phum_yeung_logo.jpg',
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        color: _kAccentOrange,
+                        child: const Icon(Icons.person, color: Colors.white),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+
+        // Location Selector
         Expanded(
-          child: _QuickActionCard(
-            icon: Icons.menu_book_rounded,
-            title: 'ម៉ឺនុយម្ហូប',
-            subtitle: 'មុខម្ហូបទាំងអស់',
-            color: AppTheme.primaryColor,
-            onTap: onMenuTap,
+          child: GestureDetector(
+            onTap: onLocationTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'ទីតាំង',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: _kTextSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_outlined, size: 16, color: _kTextPrimary),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(
+                        locationText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: _kTextPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: _kAccentOrange),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Notification / Orders Bell
+        _CircularHeaderIcon(
+          icon: Icons.notifications_none_rounded,
+          showDot: true,
+          onTap: onOrdersTap,
+        ),
+        const SizedBox(width: 8),
+
+        // Cart Button with Live Badge
+        const _HomeCartCircleButton(),
+      ],
+    );
+  }
+}
+
+class _CircularHeaderIcon extends StatelessWidget {
+  final IconData icon;
+  final bool showDot;
+  final VoidCallback onTap;
+
+  const _CircularHeaderIcon({
+    required this.icon,
+    this.showDot = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Material(
+          color: Colors.white,
+          shape: const CircleBorder(),
+          elevation: 1.5,
+          shadowColor: Colors.black.withValues(alpha: 0.08),
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Icon(icon, color: _kTextPrimary, size: 22),
+            ),
+          ),
+        ),
+        if (showDot)
+          Positioned(
+            right: 11,
+            top: 10,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: _kAccentOrange,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 1.5),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _HomeCartCircleButton extends ConsumerWidget {
+  const _HomeCartCircleButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final totalItemCount = ref.watch(cartProvider.select((c) => c.totalItemCount));
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Material(
+          color: Colors.white,
+          shape: const CircleBorder(),
+          elevation: 1.5,
+          shadowColor: Colors.black.withValues(alpha: 0.08),
+          child: InkWell(
+            onTap: () => context.push('/cart'),
+            customBorder: const CircleBorder(),
+            child: const Padding(
+              padding: EdgeInsets.all(10),
+              child: Icon(Icons.shopping_bag_outlined, color: _kTextPrimary, size: 22),
+            ),
+          ),
+        ),
+        if (totalItemCount > 0)
+          Positioned(
+            right: -2,
+            top: -2,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
+              decoration: BoxDecoration(
+                color: _kAccentOrange,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white, width: 1.5),
+              ),
+              child: Center(
+                child: Text(
+                  totalItemCount > 99 ? '99+' : '$totalItemCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.bold,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SearchAndFilterRow extends StatelessWidget {
+  final VoidCallback onSearchTap;
+  final VoidCallback onFilterTap;
+
+  const _SearchAndFilterRow({
+    required this.onSearchTap,
+    required this.onFilterTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(30),
+            elevation: 1.5,
+            shadowColor: Colors.black.withValues(alpha: 0.06),
+            child: InkWell(
+              onTap: onSearchTap,
+              borderRadius: BorderRadius.circular(30),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                child: Row(
+                  children: const [
+                    Icon(Icons.search_rounded, color: _kTextPrimary, size: 22),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'ស្វែងរកមុខម្ហូប, ភោជនីយដ្ឋាន...',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _kTextSecondary,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
         const SizedBox(width: 10),
-        Expanded(
-          child: _QuickActionCard(
-            icon: Icons.qr_code_scanner_rounded,
-            title: 'ស្កេន QR',
-            subtitle: 'ស្វែងរកតាមកូដ',
-            color: AppTheme.secondaryDark,
-            onTap: onScanTap,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _QuickActionCard(
-            icon: Icons.receipt_long_rounded,
-            title: 'ការកុម្ម៉ង់',
-            subtitle: 'ពិនិត្យស្ថានភាព',
-            color: AppTheme.accentColor,
-            onTap: onOrdersTap,
+        Material(
+          color: _kAccentOrange,
+          shape: const CircleBorder(),
+          elevation: 2,
+          shadowColor: _kAccentOrange.withValues(alpha: 0.4),
+          child: InkWell(
+            onTap: onFilterTap,
+            customBorder: const CircleBorder(),
+            child: const Padding(
+              padding: EdgeInsets.all(13),
+              child: Icon(Icons.tune_rounded, color: Colors.white, size: 22),
+            ),
           ),
         ),
       ],
@@ -615,181 +595,13 @@ class _QuickActionsRow extends StatelessWidget {
   }
 }
 
-class _QuickActionCard extends StatelessWidget {
-  final IconData icon;
+class _RefSectionHeader extends StatelessWidget {
   final String title;
-  final String subtitle;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _QuickActionCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.borderColor),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.025),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 12.5,
-                color: AppTheme.textDark,
-              ),
-            ),
-            const SizedBox(height: 1),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10.5,
-                color: AppTheme.textMuted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PromoVoucherCard extends StatelessWidget {
-  const _PromoVoucherCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () {
-        Clipboard.setData(const ClipboardData(text: 'PHUM10'));
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('🎁 បានចម្លងកូដបញ្ចុះតម្លៃ PHUM10 រួចរាល់!'),
-            backgroundColor: AppTheme.primaryColor,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      },
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppTheme.secondarySubtle,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.secondaryColor.withValues(alpha: 0.5)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: AppTheme.secondaryColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.local_offer_rounded, color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Text(
-                    'ប្រូម៉ូសិនពិសេស បញ្ចុះតម្លៃ ១០%',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      color: AppTheme.textDark,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'ប្រើកូដ PHUM10 ឬ FREESHIP ពេលទូទាត់',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.secondaryColor.withValues(alpha: 0.45)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Text(
-                    'PHUM10',
-                    style: TextStyle(
-                      color: AppTheme.primaryColor,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  SizedBox(width: 4),
-                  Icon(Icons.copy_rounded, size: 13, color: AppTheme.primaryColor),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final Color iconColor;
   final String actionLabel;
   final VoidCallback onAction;
 
-  const _SectionHeader({
+  const _RefSectionHeader({
     required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.iconColor,
     required this.actionLabel,
     required this.onAction,
   });
@@ -797,57 +609,25 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Container(
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(
-            color: iconColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: iconColor, size: 19),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textDark,
-                ),
-              ),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppTheme.textMuted,
-                ),
-              ),
-            ],
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 17.5,
+            fontWeight: FontWeight.bold,
+            color: _kTextPrimary,
           ),
         ),
-        TextButton(
-          onPressed: onAction,
-          style: TextButton.styleFrom(
-            foregroundColor: AppTheme.primaryColor,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                actionLabel,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(width: 2),
-              const Icon(Icons.chevron_right_rounded, size: 16),
-            ],
+        GestureDetector(
+          onTap: onAction,
+          child: Text(
+            actionLabel,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: _kAccentOrange,
+            ),
           ),
         ),
       ],
@@ -855,12 +635,278 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _CategoryChipsRow extends StatelessWidget {
+class _ExclusiveOffersCarousel extends StatelessWidget {
+  final List<Product> dishes;
+  final PageController controller;
+  final int currentIndex;
+  final ValueChanged<int> onPageChanged;
+  final ValueChanged<String> onGetNow;
+
+  const _ExclusiveOffersCarousel({
+    required this.dishes,
+    required this.controller,
+    required this.currentIndex,
+    required this.onPageChanged,
+    required this.onGetNow,
+  });
+
+  static const _slides = [
+    (
+      tag: 'ប្រូម៉ូសិនចុងសប្តាហ៍!',
+      title: 'ទទួលបានការបញ្ចុះតម្លៃ',
+      percent: '20',
+      code: 'KHMER20',
+    ),
+    (
+      tag: 'សម្រាប់អតិថិជនថ្មី!',
+      title: 'ការកុម្ម៉ង់លើកដំបូង',
+      percent: '10',
+      code: 'PHUM10',
+    ),
+    (
+      tag: 'ដឹកជញ្ជូនឥតគិតថ្លៃ!',
+      title: 'ប្រើកូដ FREESHIP',
+      percent: '15',
+      code: 'FREESHIP',
+    ),
+    (
+      tag: 'ម្ហូបប្រចាំហាង!',
+      title: 'ឈុតគ្រួសារពិសេស',
+      percent: '30',
+      code: 'PHUM10',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SizedBox(
+          height: 168,
+          child: PageView.builder(
+            controller: controller,
+            onPageChanged: onPageChanged,
+            itemCount: _slides.length,
+            itemBuilder: (context, index) {
+              final slide = _slides[index];
+              final dish = dishes.isNotEmpty ? dishes[index % dishes.length] : null;
+
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFFFF6A2B), _kAccentOrange, _kAccentOrangeDark],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    child: Stack(
+                      children: [
+                        // Right-side bleeding circular dish photo matching reference
+                        Positioned(
+                          right: -28,
+                          top: 12,
+                          bottom: 12,
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.35),
+                                  width: 4,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.2),
+                                    blurRadius: 16,
+                                    offset: const Offset(-4, 4),
+                                  ),
+                                ],
+                              ),
+                              child: ClipOval(
+                                child: dish != null
+                                    ? CachedNetworkImage(
+                                        imageUrl: dish.primaryImage,
+                                        fit: BoxFit.cover,
+                                        memCacheWidth: 320,
+                                        errorWidget: (_, _, _) => Container(
+                                          color: Colors.white24,
+                                          child: const Icon(
+                                            Icons.restaurant,
+                                            color: Colors.white,
+                                            size: 40,
+                                          ),
+                                        ),
+                                      )
+                                    : Image.asset(
+                                        'assets/images/phum_yeung_logo.jpg',
+                                        fit: BoxFit.cover,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        // Left-side Offer Copy & Get Now Pill
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 16, 130, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  slide.tag,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    slide.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      const Padding(
+                                        padding: EdgeInsets.only(bottom: 5),
+                                        child: Text(
+                                          'រហូតដល់ ',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        slide.percent,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 30,
+                                          fontWeight: FontWeight.w900,
+                                          height: 1.0,
+                                        ),
+                                      ),
+                                      Container(
+                                        margin: const EdgeInsets.only(left: 2, bottom: 4),
+                                        padding: const EdgeInsets.all(3),
+                                        decoration: const BoxDecoration(
+                                          color: Colors.black,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Text(
+                                          '%',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              InkWell(
+                                onTap: () => onGetNow(slide.code),
+                                borderRadius: BorderRadius.circular(20),
+                                child: Container(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF121212),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Text(
+                                    'ទទួលយកឥឡូវ',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(_slides.length, (idx) {
+            final isActive = idx == currentIndex;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              margin: const EdgeInsets.symmetric(horizontal: 3.5),
+              width: isActive ? 9 : 7,
+              height: isActive ? 9 : 7,
+              decoration: BoxDecoration(
+                color: isActive ? _kAccentOrange : Colors.grey.shade300,
+                shape: BoxShape.circle,
+              ),
+            );
+          }),
+        ),
+      ],
+    );
+  }
+}
+
+class _OfferBannerSkeleton extends StatelessWidget {
+  const _OfferBannerSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 168,
+      decoration: BoxDecoration(
+        color: _kAccentOrange.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: const Center(
+        child: CircularProgressIndicator(color: _kAccentOrange, strokeWidth: 2.5),
+      ),
+    );
+  }
+}
+
+class _PillCategoriesBar extends StatelessWidget {
   final List<Category> categories;
   final String selectedCatId;
   final ValueChanged<String> onSelect;
 
-  const _CategoryChipsRow({
+  const _PillCategoriesBar({
     required this.categories,
     required this.selectedCatId,
     required this.onSelect,
@@ -871,69 +917,74 @@ class _CategoryChipsRow extends StatelessWidget {
       case 'all':
         return Icons.restaurant_rounded;
       case 'specials':
-        return Icons.auto_awesome_rounded;
+        return Icons.lunch_dining_rounded;
       case 'beverages':
         return Icons.local_cafe_rounded;
       case 'soups':
-        return Icons.soup_kitchen_rounded;
+        return Icons.ramen_dining_rounded;
       case 'seafood':
       case 'fish-crab':
       case 'eel-frog':
         return Icons.set_meal_rounded;
       default:
-        return Icons.lunch_dining_rounded;
+        return Icons.fastfood_rounded;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: 46,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: categories.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (context, index) {
           final cat = categories[index];
           final isSelected = selectedCatId == cat.id;
 
           return InkWell(
             onTap: () => onSelect(cat.id),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(26),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(6, 5, 14, 5),
               decoration: BoxDecoration(
-                color: isSelected ? AppTheme.primaryColor : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? AppTheme.primaryColor : AppTheme.borderColor,
-                ),
-                boxShadow: isSelected
-                    ? [
-                        BoxShadow(
-                          color: AppTheme.primaryColor.withValues(alpha: 0.22),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ]
-                    : null,
+                color: isSelected ? _kAccentOrange : Colors.white,
+                borderRadius: BorderRadius.circular(26),
+                boxShadow: [
+                  BoxShadow(
+                    color: isSelected
+                        ? _kAccentOrange.withValues(alpha: 0.25)
+                        : Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    _iconForCategory(cat.id),
-                    size: 15,
-                    color: isSelected ? AppTheme.secondaryLight : AppTheme.primaryColor,
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: isSelected ? Colors.white : const Color(0xFFF5F5F7),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _iconForCategory(cat.id),
+                      size: 18,
+                      color: isSelected ? _kAccentOrange : _kTextPrimary,
+                    ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   Text(
                     cat.nameKm,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 13,
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                      color: isSelected ? Colors.white : AppTheme.textDark,
+                      color: isSelected ? Colors.white : _kTextPrimary,
                     ),
                   ),
                 ],
@@ -946,142 +997,215 @@ class _CategoryChipsRow extends StatelessWidget {
   }
 }
 
-class _KitchenInfoFooterCard extends StatelessWidget {
-  const _KitchenInfoFooterCard();
+class _ReferenceDishCard extends ConsumerWidget {
+  final Product product;
+  final String? discountLabel;
+  final VoidCallback onTap;
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.borderColor),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.primarySubtle,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.storefront_rounded, color: AppTheme.primaryColor, size: 20),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'ព័ត៌មានផ្ទះបាយ និងការធានាគុណភាព',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: AppTheme.textDark,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const _FooterInfoRow(
-            icon: Icons.eco_rounded,
-            color: AppTheme.accentColor,
-            text: 'បន្លែសរីរាង្គ សាច់ស្រស់រាល់ថ្ងៃ និងចម្អិនភ្លាមៗតាមការកុម្ម៉ង់',
-          ),
-          const SizedBox(height: 8),
-          const _FooterInfoRow(
-            icon: Icons.schedule_rounded,
-            color: AppTheme.secondaryDark,
-            text: 'បើកបម្រើរៀងរាល់ថ្ងៃ ចាប់ពីម៉ោង ៧:០០ ព្រឹក ដល់ ៩:០០ យប់',
-          ),
-          const SizedBox(height: 8),
-          const _FooterInfoRow(
-            icon: Icons.location_on_rounded,
-            color: AppTheme.primaryColor,
-            text: 'ផ្លូវ 271 កែងផ្លូវ 371 សង្កាត់បឹងទំពុន រាជធានីភ្នំពេញ • ☎️ 012 345 678',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FooterInfoRow extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String text;
-
-  const _FooterInfoRow({
-    required this.icon,
-    required this.color,
-    required this.text,
+  const _ReferenceDishCard({
+    required this.product,
+    this.discountLabel,
+    required this.onTap,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(fontSize: 12, color: AppTheme.textMuted, height: 1.4),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _HomeCartButton extends ConsumerWidget {
-  const _HomeCartButton();
-
-  @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final totalItemCount = ref.watch(cartProvider.select((c) => c.totalItemCount));
+    final money = Money(amount: product.price);
+    final isFav = ref.watch(
+      wishlistProvider.select((list) => list.any((p) => p.id == product.id)),
+    );
 
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        IconButton(
-          icon: const Icon(Icons.shopping_bag_outlined, color: AppTheme.textDark),
-          tooltip: 'កន្ត្រកទំនិញ',
-          onPressed: () => context.push('/cart'),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.045),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
-        if (totalItemCount > 0)
-          Positioned(
-            right: 6,
-            top: 6,
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: const BoxDecoration(
-                color: AppTheme.secondaryColor,
-                shape: BoxShape.circle,
-              ),
-              constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-              child: Text(
-                '$totalItemCount',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: CachedNetworkImage(
+                      imageUrl: product.primaryImage,
+                      width: double.infinity,
+                      height: double.infinity,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 380,
+                      fadeInDuration: const Duration(milliseconds: 120),
+                      placeholder: (_, _) => Container(color: const Color(0xFFF3F4F6)),
+                      errorWidget: (_, _, _) => Container(
+                        color: const Color(0xFFFFF1EC),
+                        child: const Icon(Icons.restaurant, color: _kAccentOrange, size: 34),
+                      ),
+                    ),
+                  ),
+                  if (discountLabel != null)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: _kBadgeGreen,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          discountLabel!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    top: 7,
+                    right: 7,
+                    child: GestureDetector(
+                      onTap: () => ref.read(wishlistProvider.notifier).toggleWishlist(product),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.1),
+                              blurRadius: 4,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                          size: 16,
+                          color: isFav ? Colors.red : _kTextSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (product.isOutOfStock)
+                    Positioned.fill(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Center(
+                          child: Text(
+                            'អស់ស្តុក',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-      ],
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    product.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13.5,
+                      color: _kTextPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.star_rounded, color: Colors.amber, size: 15),
+                const SizedBox(width: 2),
+                Text(
+                  product.rating.toStringAsFixed(1),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: _kTextPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.schedule_rounded, size: 13, color: _kTextSecondary),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${money.format(targetCurrency: Currency.usd)} • ២៥ នាទី',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: _kTextSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                InkWell(
+                  onTap: product.isOutOfStock
+                      ? null
+                      : () {
+                          ref.read(cartProvider.notifier).addToCart(product);
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក'),
+                              backgroundColor: _kAccentOrange,
+                              duration: const Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: product.isOutOfStock
+                          ? Colors.grey.shade200
+                          : _kAccentOrange.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 16,
+                      color: product.isOutOfStock ? _kTextSecondary : _kAccentOrange,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -53,7 +53,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
       );
     }
     if (featured != null) {
-      result = result.where((p) => p.isFeatured == featured);
+      final featuredMatches = result.where((p) => p.isFeatured == featured);
+      if (featuredMatches.isNotEmpty) {
+        result = featuredMatches;
+      }
     }
     return result.take(limit).toList();
   }

@@ -70,7 +70,9 @@ class ProductDto {
           json['category']?.toString() ??
           '',
       spiceLevel: json['spice_level']?.toString() ?? 'mild',
-      isFeatured: json['featured'] == true,
+      isFeatured: json['featured'] == true ||
+          json['is_featured'] == true ||
+          json['isFeatured'] == true,
       rating: (json['rating'] as num?)?.toDouble() ?? 5.0,
       reviewCount: (json['review_count'] as num?)?.toInt() ??
           (json['reviews_count'] as num?)?.toInt() ??
