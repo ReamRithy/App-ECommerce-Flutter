@@ -15,8 +15,8 @@ final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
       baseUrl: config.apiBaseUrl,
-      connectTimeout: const Duration(seconds: 4), // Fast fail if server offline
-      receiveTimeout: const Duration(seconds: 4),
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 12),
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',

@@ -19,9 +19,9 @@ abstract class CatalogRemoteDataSource {
 class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   final Dio dio;
 
-  /// Remembers if `/products` is unavailable so subsequent calls hit `/dishes`
-  /// immediately without paying a failed 404 round-trip on every request.
-  static bool _preferDishesEndpoint = false;
+  /// Defaults to `/dishes` (matching the live E-Restaurant backend) so initial startup
+  /// avoids a wasted 404 round-trip to `/products`, while still falling back if needed.
+  static bool _preferDishesEndpoint = true;
 
   CatalogRemoteDataSourceImpl(this.dio);
 

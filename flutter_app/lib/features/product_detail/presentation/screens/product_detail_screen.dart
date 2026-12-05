@@ -103,8 +103,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final productAsync = ref.watch(productDetailProvider(widget.productId));
-    ref.watch(wishlistProvider);
-    final wishlistNotifier = ref.read(wishlistProvider.notifier);
     final cartNotifier = ref.read(cartProvider.notifier);
 
     return Scaffold(
@@ -140,7 +138,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           ),
         ),
         data: (product) {
-          final isFavorite = wishlistNotifier.isInWishlist(product.id);
           final gallery = _resolveGalleryImages(product);
           final safeIndex = _selectedImageIndex.clamp(0, gallery.length - 1);
           final activeImage = gallery[safeIndex];
@@ -160,10 +157,23 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                     surfaceTintColor: Colors.white,
                     leading: const AppBackButton(),
                     actions: [
-                      _CircleHeaderAction(
-                        icon: isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                        iconColor: isFavorite ? Colors.red : _kTextDark,
-                        onTap: () => wishlistNotifier.toggleWishlist(product),
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final isFavorite = ref.watch(
+                            wishlistProvider.select(
+                              (list) => list.any((p) => p.id == product.id),
+                            ),
+                          );
+                          return _CircleHeaderAction(
+                            icon: isFavorite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            iconColor: isFavorite ? Colors.red : _kTextDark,
+                            onTap: () => ref
+                                .read(wishlistProvider.notifier)
+                                .toggleWishlist(product),
+                          );
+                        },
                       ),
                       const SizedBox(width: 8),
                       const _DetailCartButton(),

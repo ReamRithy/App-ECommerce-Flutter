@@ -23,7 +23,11 @@ class AppTheme {
   static const Color textLight = Color(0xFF9C948F);
   static const Color borderColor = Color(0xFFE8E2D8);
 
-  static ThemeData get lightTheme {
+  /// Cached once for the entire app lifetime so MaterialApp never rebuilds ThemeData
+  /// or re-queries GoogleFonts dynamically.
+  static final ThemeData lightTheme = _buildLightTheme();
+
+  static ThemeData _buildLightTheme() {
     final base = ThemeData.light();
     final fontFamily = GoogleFonts.kantumruyPro().fontFamily;
 

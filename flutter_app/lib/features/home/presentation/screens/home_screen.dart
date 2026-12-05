@@ -27,15 +27,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  final PageController _offerController = PageController();
-  int _currentOfferIndex = 0;
-
-  @override
-  void dispose() {
-    _offerController.dispose();
-    super.dispose();
-  }
-
   void _copyPromoAndGo(BuildContext context, String code) {
     Clipboard.setData(ClipboardData(text: code));
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -54,11 +45,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final categoriesAsync = ref.watch(categoriesProvider);
     final featuredAsync = ref.watch(featuredDishesProvider);
     final selectedCatId = ref.watch(selectedCategoryIdProvider);
-    final customerAuth = ref.watch(customerAuthProvider);
+    final userSummary = ref.watch(
+      customerAuthProvider.select((s) => (s.user?.name, s.user?.address)),
+    );
 
-    final locationText = customerAuth.user?.address.isNotEmpty == true
-        ? customerAuth.user!.address
-        : 'ភ្នំពេញ, កម្ពុជា';
+    final userName = userSummary.$1;
+    final userAddr = userSummary.$2;
+    final locationText =
+        (userAddr != null && userAddr.isNotEmpty) ? userAddr : 'ភ្នំពេញ, កម្ពុជា';
 
     return Scaffold(
       backgroundColor: _kCanvasBg,
@@ -84,7 +78,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     children: [
                       // 1. Top Location Header + Circular Avatar & Bell/Cart
                       _TopLocationHeader(
-                        userName: customerAuth.user?.name,
+                        userName: userName,
                         locationText: locationText,
                         onProfileTap: () => context.go('/profile'),
                         onLocationTap: () {
@@ -119,18 +113,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         loading: () => const _OfferBannerSkeleton(),
                         error: (_, _) => _ExclusiveOffersCarousel(
                           dishes: productsAsync.asData?.value ?? const [],
-                          controller: _offerController,
-                          currentIndex: _currentOfferIndex,
-                          onPageChanged: (idx) => setState(() => _currentOfferIndex = idx),
                           onGetNow: (code) => _copyPromoAndGo(context, code),
                         ),
                         data: (featured) => _ExclusiveOffersCarousel(
                           dishes: featured.isNotEmpty
                               ? featured
                               : (productsAsync.asData?.value ?? const []),
-                          controller: _offerController,
-                          currentIndex: _currentOfferIndex,
-                          onPageChanged: (idx) => setState(() => _currentOfferIndex = idx),
                           onGetNow: (code) => _copyPromoAndGo(context, code),
                         ),
                       ),
@@ -293,6 +281,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             );
                           },
                           childCount: count,
+                          addAutomaticKeepAlives: false,
                         ),
                       ),
                     ),
@@ -635,20 +624,30 @@ class _RefSectionHeader extends StatelessWidget {
   }
 }
 
-class _ExclusiveOffersCarousel extends StatelessWidget {
+class _ExclusiveOffersCarousel extends StatefulWidget {
   final List<Product> dishes;
-  final PageController controller;
-  final int currentIndex;
-  final ValueChanged<int> onPageChanged;
   final ValueChanged<String> onGetNow;
 
   const _ExclusiveOffersCarousel({
     required this.dishes,
-    required this.controller,
-    required this.currentIndex,
-    required this.onPageChanged,
     required this.onGetNow,
   });
+
+  @override
+  State<_ExclusiveOffersCarousel> createState() =>
+      _ExclusiveOffersCarouselState();
+}
+
+class _ExclusiveOffersCarouselState extends State<_ExclusiveOffersCarousel> {
+  final PageController _controller = PageController();
+  final ValueNotifier<int> _currentIndex = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _currentIndex.dispose();
+    super.dispose();
+  }
 
   static const _slides = [
     (
@@ -679,13 +678,14 @@ class _ExclusiveOffersCarousel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dishes = widget.dishes;
     return Column(
       children: [
         SizedBox(
           height: 168,
           child: PageView.builder(
-            controller: controller,
-            onPageChanged: onPageChanged,
+            controller: _controller,
+            onPageChanged: (idx) => _currentIndex.value = idx,
             itemCount: _slides.length,
             itemBuilder: (context, index) {
               final slide = _slides[index];
@@ -831,7 +831,7 @@ class _ExclusiveOffersCarousel extends StatelessWidget {
                                 ],
                               ),
                               InkWell(
-                                onTap: () => onGetNow(slide.code),
+                                onTap: () => widget.onGetNow(slide.code),
                                 borderRadius: BorderRadius.circular(20),
                                 child: Container(
                                   padding:
@@ -862,21 +862,26 @@ class _ExclusiveOffersCarousel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(_slides.length, (idx) {
-            final isActive = idx == currentIndex;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              margin: const EdgeInsets.symmetric(horizontal: 3.5),
-              width: isActive ? 9 : 7,
-              height: isActive ? 9 : 7,
-              decoration: BoxDecoration(
-                color: isActive ? _kAccentOrange : Colors.grey.shade300,
-                shape: BoxShape.circle,
-              ),
+        ValueListenableBuilder<int>(
+          valueListenable: _currentIndex,
+          builder: (context, activeIdx, _) {
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(_slides.length, (idx) {
+                final isActive = idx == activeIdx;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  margin: const EdgeInsets.symmetric(horizontal: 3.5),
+                  width: isActive ? 9 : 7,
+                  height: isActive ? 9 : 7,
+                  decoration: BoxDecoration(
+                    color: isActive ? _kAccentOrange : Colors.grey.shade300,
+                    shape: BoxShape.circle,
+                  ),
+                );
+              }),
             );
-          }),
+          },
         ),
       ],
     );
@@ -1015,9 +1020,10 @@ class _ReferenceDishCard extends ConsumerWidget {
       wishlistProvider.select((list) => list.any((p) => p.id == product.id)),
     );
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+    return RepaintBoundary(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
@@ -1044,9 +1050,9 @@ class _ReferenceDishCard extends ConsumerWidget {
                       width: double.infinity,
                       height: double.infinity,
                       fit: BoxFit.cover,
-                      memCacheWidth: 380,
-                      fadeInDuration: const Duration(milliseconds: 120),
-                      placeholder: (_, _) => Container(color: const Color(0xFFF3F4F6)),
+                      memCacheWidth: 360,
+                      fadeInDuration: const Duration(milliseconds: 90),
+                      placeholder: (_, _) => const ColoredBox(color: Color(0xFFF3F4F6)),
                       errorWidget: (_, _, _) => Container(
                         color: const Color(0xFFFFF1EC),
                         child: const Icon(Icons.restaurant, color: _kAccentOrange, size: 34),
@@ -1205,6 +1211,7 @@ class _ReferenceDishCard extends ConsumerWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

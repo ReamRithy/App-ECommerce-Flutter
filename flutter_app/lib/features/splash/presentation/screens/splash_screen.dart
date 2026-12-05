@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../auth/presentation/providers/customer_auth_provider.dart';
 import '../../../catalog/presentation/providers/catalog_provider.dart';
+import '../../../orders/presentation/providers/orders_provider.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -37,15 +39,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     );
     _animController.forward();
 
-    // Pre-warm catalog providers while splash displays so Home loads fast
+    // Pre-warm auth, catalog, and order providers in parallel while splash animates
     Future.microtask(() {
       if (!mounted) return;
+      ref.read(customerAuthProvider);
       ref.read(categoriesProvider);
       ref.read(featuredDishesProvider);
       ref.read(productsProvider);
+      ref.read(ordersProvider);
     });
 
-    _navigationTimer = Timer(const Duration(milliseconds: 1600), () {
+    _navigationTimer = Timer(const Duration(milliseconds: 1050), () {
       if (mounted) {
         context.go('/');
       }

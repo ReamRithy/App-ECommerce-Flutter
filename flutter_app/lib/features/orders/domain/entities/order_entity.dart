@@ -1,6 +1,16 @@
+import 'package:flutter_app/core/config/app_config.dart';
+
 enum OrderStatus { pending, preparing, processing, delivering, shipped, delivered, cancelled }
 enum PaymentStatus { unpaid, paid, failed, refunded }
 enum PaymentMethod { khqr, cod, card }
+
+String? _resolveImageUrl(dynamic raw) {
+  final str = raw?.toString().trim();
+  if (str == null || str.isEmpty) return null;
+  if (str.startsWith('http://') || str.startsWith('https://')) return str;
+  final baseHost = AppConfig.cloudApiBaseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+  return str.startsWith('/') ? '$baseHost$str' : '$baseHost/$str';
+}
 
 class OrderItemEntity {
   final String productId;
@@ -20,18 +30,29 @@ class OrderItemEntity {
   });
 
   factory OrderItemEntity.fromJson(Map<String, dynamic> json) {
+    final price = (json['price'] as num?)?.toDouble() ?? 0.0;
+    final quantity = (json['quantity'] as num?)?.toInt() ?? 1;
+    final nameKm = json['name_km']?.toString() ?? '';
+    final nameEn = json['name_en']?.toString() ?? '';
+    final resolvedName = json['name']?.toString() ??
+        (nameKm.isNotEmpty ? nameKm : (nameEn.isNotEmpty ? nameEn : 'មុខម្ហូប'));
+
     return OrderItemEntity(
-      productId: json['product_id']?.toString() ?? '',
-      name: json['name']?.toString() ?? '',
-      price: (json['price'] as num?)?.toDouble() ?? 0.0,
-      image: json['image']?.toString(),
-      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
-      subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
+      productId: json['product_id']?.toString() ??
+          json['dishId']?.toString() ??
+          json['_id']?.toString() ??
+          '',
+      name: resolvedName,
+      price: price,
+      image: _resolveImageUrl(json['image']),
+      quantity: quantity,
+      subtotal: (json['subtotal'] as num?)?.toDouble() ?? (price * quantity),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'product_id': productId,
+        'dishId': productId,
         'name': name,
         'price': price,
         'image': image,
@@ -65,7 +86,7 @@ class OrderEntity {
     required this.items,
     required this.subtotal,
     this.discount = 0.0,
-    this.shippingFee = 1.5,
+    this.shippingFee = 0.0,
     required this.totalAmount,
     this.status = OrderStatus.pending,
     this.paymentStatus = PaymentStatus.unpaid,
@@ -90,6 +111,7 @@ class OrderEntity {
       case 'shipped':
         return OrderStatus.shipped;
       case 'delivered':
+      case 'completed':
         return OrderStatus.delivered;
       case 'cancelled':
         return OrderStatus.cancelled;
@@ -124,33 +146,73 @@ class OrderEntity {
 
   factory OrderEntity.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] as List<dynamic>? ?? [];
-    final itemsList = rawItems.map((e) => OrderItemEntity.fromJson(e as Map<String, dynamic>)).toList();
+    final itemsList = rawItems
+        .whereType<Map<String, dynamic>>()
+        .map(OrderItemEntity.fromJson)
+        .toList();
+
+    final rawShipping = json['shipping_address'];
+    final Map<String, dynamic> resolvedAddress = rawShipping is Map<String, dynamic>
+        ? rawShipping
+        : {
+            'name': json['customerName']?.toString() ?? 'អតិថិជន',
+            'phone': json['phone']?.toString() ?? '',
+            'street': json['address']?.toString() ?? '',
+            'city': json['deliveryDistrict']?.toString() ?? 'ភ្នំពេញ',
+            if (json['email'] != null) 'email': json['email']?.toString(),
+          };
+
+    final resolvedPaymentStatus = json['isPaid'] == true
+        ? PaymentStatus.paid
+        : parsePaymentStatus(json['payment_status']?.toString());
 
     return OrderEntity(
-      id: json['id']?.toString() ?? json['order_id']?.toString() ?? '',
-      userId: json['user_id']?.toString() ?? '',
+      id: json['orderId']?.toString() ??
+          json['order_id']?.toString() ??
+          json['id']?.toString() ??
+          json['_id']?.toString() ??
+          '',
+      userId: json['customer_id']?.toString() ??
+          json['user_id']?.toString() ??
+          '',
       items: itemsList,
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
       discount: (json['discount'] as num?)?.toDouble() ?? 0.0,
-      shippingFee: (json['shipping_fee'] ?? json['delivery_fee'] as num?)?.toDouble() ?? 0.00,
-      totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0.0,
+      shippingFee: (json['deliveryFee'] as num?)?.toDouble() ??
+          (json['shipping_fee'] as num?)?.toDouble() ??
+          (json['delivery_fee'] as num?)?.toDouble() ??
+          0.0,
+      totalAmount: (json['total'] as num?)?.toDouble() ??
+          (json['total_amount'] as num?)?.toDouble() ??
+          0.0,
       status: parseStatus(json['status']?.toString()),
-      paymentStatus: parsePaymentStatus(json['payment_status']?.toString()),
-      paymentMethod: parsePaymentMethod(json['payment_method']?.toString()),
-      shippingAddress: (json['shipping_address'] as Map<String, dynamic>?) ?? {},
+      paymentStatus: resolvedPaymentStatus,
+      paymentMethod: parsePaymentMethod(
+        json['paymentMethod']?.toString() ?? json['payment_method']?.toString(),
+      ),
+      shippingAddress: resolvedAddress,
       khqrString: json['khqr_string']?.toString(),
       khqrMd5: json['khqr_md5']?.toString(),
-      deliveryType: json['delivery_type']?.toString() ?? 'delivery',
+      deliveryType: json['orderType']?.toString() ??
+          json['order_type']?.toString() ??
+          json['delivery_type']?.toString() ??
+          'delivery',
       notes: json['notes']?.toString(),
-      paidAt: json['paid_at'] != null ? DateTime.tryParse(json['paid_at'].toString()) : null,
-      createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
+      paidAt: json['paid_at'] != null
+          ? DateTime.tryParse(json['paid_at'].toString())
+          : (json['isPaid'] == true && json['createdAt'] != null
+              ? DateTime.tryParse(json['createdAt'].toString())
+              : null),
+      createdAt: (json['createdAt'] ?? json['created_at']) != null
+          ? DateTime.tryParse((json['createdAt'] ?? json['created_at']).toString()) ??
+              DateTime.now()
           : DateTime.now(),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'orderId': id,
         'user_id': userId,
         'items': items.map((i) => i.toJson()).toList(),
         'subtotal': subtotal,
@@ -198,6 +260,7 @@ class OrderEntity {
   }
 
   OrderEntity copyWith({
+    String? id,
     OrderStatus? status,
     PaymentStatus? paymentStatus,
     String? khqrString,
@@ -205,7 +268,7 @@ class OrderEntity {
     DateTime? paidAt,
   }) {
     return OrderEntity(
-      id: id,
+      id: id ?? this.id,
       userId: userId,
       items: items,
       subtotal: subtotal,

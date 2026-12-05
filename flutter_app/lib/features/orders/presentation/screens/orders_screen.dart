@@ -390,6 +390,8 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                           width: 68,
                                           height: 68,
                                           fit: BoxFit.cover,
+                                          memCacheWidth: 180,
+                                          fadeInDuration: const Duration(milliseconds: 90),
                                           placeholder: (context, url) => Container(
                                             width: 68,
                                             height: 68,

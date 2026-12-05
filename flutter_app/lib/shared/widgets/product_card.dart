@@ -43,53 +43,47 @@ class ProductCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final money = Money(amount: product.price);
 
-    return InkWell(
-      onTap: onTap ?? () => context.push('/product/${product.id}'),
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppTheme.borderColor),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Image with Spice Badge & Out-of-stock badge
-            Expanded(
-              child: Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-                    child: CachedNetworkImage(
-                      imageUrl: product.primaryImage,
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      memCacheWidth: 420,
-                      fadeInDuration: const Duration(milliseconds: 120),
-                      placeholder: (context, url) => Container(
-                        color: const Color(0xFFF8FAFC),
-                        child: const Center(
-                          child: SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+    return RepaintBoundary(
+      child: InkWell(
+        onTap: onTap ?? () => context.push('/product/${product.id}'),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.borderColor),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Image with Spice Badge & Out-of-stock badge
+              Expanded(
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                      child: CachedNetworkImage(
+                        imageUrl: product.primaryImage,
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        memCacheWidth: 380,
+                        fadeInDuration: const Duration(milliseconds: 90),
+                        placeholder: (_, _) => const ColoredBox(color: Color(0xFFF4F5F7)),
+                        errorWidget: (_, _, _) => const ColoredBox(
+                          color: Color(0xFFF1F5F9),
+                          child: Center(
+                            child: Icon(Icons.restaurant, color: Colors.grey, size: 36),
                           ),
                         ),
                       ),
-                      errorWidget: (context, url, error) => Container(
-                        color: const Color(0xFFF1F5F9),
-                        child: const Icon(Icons.restaurant, color: Colors.grey, size: 36),
-                      ),
                     ),
-                  ),
 
                   // Spice level tag
                   Positioned(
@@ -251,6 +245,7 @@ class ProductCard extends ConsumerWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

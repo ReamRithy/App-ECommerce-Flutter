@@ -78,46 +78,33 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
     final email = _loginEmailController.text.trim();
     final password = _loginPasswordController.text.trim();
-
-    if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('សូមបញ្ចូលអ៊ីមែល និងពាក្យសម្ងាត់ឱ្យបានត្រឹមត្រូវ'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
 
     final success = await ref
         .read(customerAuthProvider.notifier)
         .login(email, password);
 
-    if (mounted) {
-      final authState = ref.read(customerAuthProvider);
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('🎉 ចូលប្រើប្រាស់ដោយជោគជ័យ!'),
-            backgroundColor: Color(0xFF15803D),
-          ),
-        );
-        if (context.canPop()) {
-          context.pop();
-        } else {
-          context.go('/profile');
-        }
-      } else if (authState.unverifiedEmail != null) {
-        setState(() {
-          _mode = AuthMode.verify;
-        });
+    if (mounted && success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('🎉 ចូលប្រើប្រាស់ដោយជោគជ័យ!'),
+          backgroundColor: Color(0xFF15803D),
+        ),
+      );
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/profile');
       }
     }
   }
 
   Future<void> _handleRegister() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
     if (!_agreeToTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -131,16 +118,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final name = _registerNameController.text.trim();
     final email = _registerEmailController.text.trim();
     final password = _registerPasswordController.text.trim();
-
-    if (name.isEmpty || email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('សូមបំពេញឈ្មោះ អ៊ីមែល និងពាក្យសម្ងាត់ឱ្យបានពេញលេញ'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
 
     final success = await ref
         .read(customerAuthProvider.notifier)
@@ -245,6 +222,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Follow Riverpod ref.listen rule for side effects without triggering rebuilds
+    ref.listen<CustomerAuthState>(customerAuthProvider, (previous, next) {
+      if (previous?.unverifiedEmail == null &&
+          next.unverifiedEmail != null &&
+          _mode == AuthMode.login &&
+          mounted) {
+        setState(() {
+          _mode = AuthMode.verify;
+        });
+      }
+    });
+
     final authState = ref.watch(customerAuthProvider);
     final isLogin = _mode == AuthMode.login;
     final headerHeight = isLogin ? 320.0 : 240.0;
@@ -434,14 +423,34 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           controller: _loginEmailController,
           label: 'អ៊ីមែល',
           hintText: 'example@gmail.com',
+          prefixIcon: const Icon(Icons.email_outlined, size: 19, color: _kTextMuted),
           keyboardType: TextInputType.emailAddress,
+          validator: (value) {
+            final v = value?.trim() ?? '';
+            if (v.isEmpty) return 'សូមបញ្ចូលអ៊ីមែលរបស់អ្នក';
+            if (!v.contains('@') || !v.contains('.')) {
+              return 'ទម្រង់អ៊ីមែលមិនត្រឹមត្រូវទេ';
+            }
+            return null;
+          },
         ),
         const SizedBox(height: 16),
         _buildCleanField(
           controller: _loginPasswordController,
           label: 'ពាក្យសម្ងាត់',
           hintText: '••••••••••••',
+          prefixIcon: const Icon(Icons.lock_outline, size: 19, color: _kTextMuted),
+          keyboardType: TextInputType.visiblePassword,
           obscureText: !_showLoginPassword,
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'សូមបញ្ចូលពាក្យសម្ងាត់របស់អ្នក';
+            }
+            if (value.length < 6) {
+              return 'ពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៦ តួអក្សរ';
+            }
+            return null;
+          },
           suffixIcon: IconButton(
             icon: Icon(
               _showLoginPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
@@ -514,20 +523,47 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           controller: _registerNameController,
           label: 'ឈ្មោះពេញ',
           hintText: 'ឧ. សុខ សាន',
+          prefixIcon: const Icon(Icons.person_outline, size: 19, color: _kTextMuted),
+          validator: (value) {
+            if (value == null || value.trim().length < 2) {
+              return 'សូមបញ្ចូលឈ្មោះពេញ (យ៉ាងតិច ២ តួអក្សរ)';
+            }
+            return null;
+          },
         ),
         const SizedBox(height: 14),
         _buildCleanField(
           controller: _registerEmailController,
           label: 'អ៊ីមែល',
           hintText: 'example@gmail.com',
+          prefixIcon: const Icon(Icons.email_outlined, size: 19, color: _kTextMuted),
           keyboardType: TextInputType.emailAddress,
+          validator: (value) {
+            final v = value?.trim() ?? '';
+            if (v.isEmpty) return 'សូមបញ្ចូលអ៊ីមែលរបស់អ្នក';
+            if (!v.contains('@') || !v.contains('.')) {
+              return 'ទម្រង់អ៊ីមែលមិនត្រឹមត្រូវទេ';
+            }
+            return null;
+          },
         ),
         const SizedBox(height: 14),
         _buildCleanField(
           controller: _registerPasswordController,
           label: 'ពាក្យសម្ងាត់',
           hintText: '••••••••••••',
+          prefixIcon: const Icon(Icons.lock_outline, size: 19, color: _kTextMuted),
+          keyboardType: TextInputType.visiblePassword,
           obscureText: !_showRegisterPassword,
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'សូមបញ្ចូលពាក្យសម្ងាត់';
+            }
+            if (value.length < 6) {
+              return 'ពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៦ តួអក្សរ';
+            }
+            return null;
+          },
           suffixIcon: IconButton(
             icon: Icon(
               _showRegisterPassword
@@ -546,23 +582,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         const SizedBox(height: 16),
         Row(
           children: [
-            GestureDetector(
-              onTap: () => setState(() => _agreeToTerms = !_agreeToTerms),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: _agreeToTerms ? _kAuthOrange : Colors.white,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: _agreeToTerms ? _kAuthOrange : const Color(0xFFD1D5DB),
-                    width: 1.5,
-                  ),
-                ),
-                child: _agreeToTerms
-                    ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
-                    : null,
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Checkbox(
+                value: _agreeToTerms,
+                activeColor: _kAuthOrange,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                side: const BorderSide(color: Color(0xFFD1D5DB), width: 1.5),
+                onChanged: (val) => setState(() => _agreeToTerms = val ?? false),
               ),
             ),
             const SizedBox(width: 10),
@@ -721,8 +749,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     required String label,
     required String hintText,
     bool obscureText = false,
+    Widget? prefixIcon,
     Widget? suffixIcon,
     TextInputType keyboardType = TextInputType.text,
+    FormFieldValidator<String>? validator,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -740,10 +770,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           controller: controller,
           obscureText: obscureText,
           keyboardType: keyboardType,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          validator: validator,
           style: const TextStyle(fontSize: 13.5, color: _kTextDark),
           decoration: InputDecoration(
             hintText: hintText,
             hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 13),
+            prefixIcon: prefixIcon,
             suffixIcon: suffixIcon,
             filled: true,
             fillColor: _kFieldFill,
@@ -759,6 +792,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(color: _kAuthOrange, width: 1.4),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Colors.redAccent, width: 1.2),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Colors.redAccent, width: 1.4),
             ),
           ),
         ),
@@ -805,6 +846,8 @@ class _AuthHeroBackdrop extends StatelessWidget {
             imageUrl:
                 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=75',
             fit: BoxFit.cover,
+            memCacheWidth: 720,
+            fadeInDuration: const Duration(milliseconds: 120),
             errorWidget: (_, _, _) => Container(color: _kAuthOrangeDeep),
           ),
           Container(

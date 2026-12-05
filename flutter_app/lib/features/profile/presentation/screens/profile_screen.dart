@@ -849,6 +849,7 @@ class _CustomerContactCard extends ConsumerStatefulWidget {
 }
 
 class _CustomerContactCardState extends ConsumerState<_CustomerContactCard> {
+  final _formKey = GlobalKey<FormState>();
   late final TextEditingController _phoneController;
   late final TextEditingController _addressController;
   bool _isSaving = false;
@@ -881,19 +882,10 @@ class _CustomerContactCardState extends ConsumerState<_CustomerContactCard> {
   }
 
   Future<void> _saveContact() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
     final phone = _phoneController.text.trim();
     final address = _addressController.text.trim();
-
-    if (phone.isEmpty && address.isEmpty) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('សូមបញ្ចូលលេខទូរស័ព្ទ ឬអាសយដ្ឋានដឹកជញ្ជូន'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
 
     setState(() => _isSaving = true);
     final ok = await ref.read(customerAuthProvider.notifier).updateContactInfo(
@@ -937,106 +929,147 @@ class _CustomerContactCardState extends ConsumerState<_CustomerContactCard> {
               ),
             ],
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'លេខទូរស័ព្ទ',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textDark,
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                style: const TextStyle(fontSize: 13.5, color: AppTheme.textDark),
-                decoration: InputDecoration(
-                  hintText: '012 345 678',
-                  hintStyle: const TextStyle(color: AppTheme.textLight, fontSize: 13),
-                  prefixIcon: const Icon(Icons.phone_outlined, size: 19, color: AppTheme.primaryColor),
-                  filled: true,
-                  fillColor: const Color(0xFFF4F4F6),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.4),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'លេខទូរស័ព្ទ',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textDark,
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'អាសយដ្ឋានដឹកជញ្ជូន',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textDark,
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _addressController,
-                keyboardType: TextInputType.streetAddress,
-                maxLines: 2,
-                minLines: 1,
-                style: const TextStyle(fontSize: 13.5, color: AppTheme.textDark),
-                decoration: InputDecoration(
-                  hintText: 'ផ្ទះលេខ..., ផ្លូវ..., សង្កាត់..., រាជធានីភ្នំពេញ',
-                  hintStyle: const TextStyle(color: AppTheme.textLight, fontSize: 13),
-                  prefixIcon: const Icon(
-                    Icons.location_on_outlined,
-                    size: 19,
-                    color: AppTheme.primaryColor,
+                const SizedBox(height: 6),
+                TextFormField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (value) {
+                    final trimmed = value?.trim() ?? '';
+                    if (trimmed.isEmpty && _addressController.text.trim().isEmpty) {
+                      return 'សូមបញ្ចូលលេខទូរស័ព្ទ ឬអាសយដ្ឋាន';
+                    }
+                    if (trimmed.isNotEmpty) {
+                      final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+                      if (digits.length < 8) {
+                        return 'លេខទូរស័ព្ទត្រូវមានយ៉ាងតិច ៨ ខ្ទង់';
+                      }
+                    }
+                    return null;
+                  },
+                  style: const TextStyle(fontSize: 13.5, color: AppTheme.textDark),
+                  decoration: InputDecoration(
+                    hintText: '012 345 678',
+                    hintStyle: const TextStyle(color: AppTheme.textLight, fontSize: 13),
+                    prefixIcon: const Icon(Icons.phone_outlined, size: 19, color: AppTheme.primaryColor),
+                    filled: true,
+                    fillColor: const Color(0xFFF4F4F6),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.4),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Colors.redAccent, width: 1.2),
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Colors.redAccent, width: 1.4),
+                    ),
                   ),
-                  filled: true,
-                  fillColor: const Color(0xFFF4F4F6),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.4),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'អាសយដ្ឋានដឹកជញ្ជូន',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textDark,
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                const SizedBox(height: 6),
+                TextFormField(
+                  controller: _addressController,
+                  keyboardType: TextInputType.streetAddress,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (value) {
+                    final trimmed = value?.trim() ?? '';
+                    if (trimmed.isEmpty && _phoneController.text.trim().isEmpty) {
+                      return 'សូមបញ្ចូលអាសយដ្ឋានដឹកជញ្ជូន ឬលេខទូរស័ព្ទ';
+                    }
+                    return null;
+                  },
+                  maxLines: 2,
+                  minLines: 1,
+                  style: const TextStyle(fontSize: 13.5, color: AppTheme.textDark),
+                  decoration: InputDecoration(
+                    hintText: 'ផ្ទះលេខ..., ផ្លូវ..., សង្កាត់..., រាជធានីភ្នំពេញ',
+                    hintStyle: const TextStyle(color: AppTheme.textLight, fontSize: 13),
+                    prefixIcon: const Icon(
+                      Icons.location_on_outlined,
+                      size: 19,
+                      color: AppTheme.primaryColor,
+                    ),
+                    filled: true,
+                    fillColor: const Color(0xFFF4F4F6),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.4),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Colors.redAccent, width: 1.2),
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Colors.redAccent, width: 1.4),
+                    ),
+                  ),
                 ),
-                onPressed: _isSaving ? null : _saveContact,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.save_outlined, size: 18),
-                label: Text(
-                  _isSaving ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកព័ត៌មាន',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                const SizedBox(height: 14),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: _isSaving ? null : _saveContact,
+                  icon: _isSaving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.save_outlined, size: 18),
+                  label: Text(
+                    _isSaving ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកព័ត៌មាន',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

@@ -337,6 +337,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                           delegate: SliverChildBuilderDelegate(
                             (context, index) => ProductCard(product: products[index]),
                             childCount: products.length,
+                            addAutomaticKeepAlives: false,
                           ),
                         ),
                       ),
