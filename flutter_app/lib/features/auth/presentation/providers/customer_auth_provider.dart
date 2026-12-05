@@ -300,7 +300,46 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
     }
   }
 
-  // 5. Customer Logout
+  // 5. Update Customer Phone & Delivery Address (Profile)
+  Future<bool> updateContactInfo({
+    required String phone,
+    required String address,
+  }) async {
+    final currentUser = state.user;
+    if (currentUser == null) return false;
+
+    final cleanPhone = phone.trim();
+    final cleanAddress = address.trim();
+
+    try {
+      final dio = ref.read(dioProvider);
+      await dio.put(
+        '/auth/customer/profile',
+        data: {
+          'phone': cleanPhone,
+          'address': cleanAddress,
+        },
+      );
+    } catch (_) {
+      // Persist locally even if remote profile endpoint is not available
+    }
+
+    final updatedUser = currentUser.copyWith(
+      phone: cleanPhone,
+      address: cleanAddress,
+    );
+
+    final storage = ref.read(secureStorageServiceProvider);
+    await storage.saveCustomerUser(jsonEncode(updatedUser.toJson()));
+
+    state = state.copyWith(
+      user: updatedUser,
+      successMessage: 'បានរក្សាទុកលេខទូរស័ព្ទ និងអាសយដ្ឋានដោយជោគជ័យ!',
+    );
+    return true;
+  }
+
+  // 6. Customer Logout
   Future<void> logout() async {
     final storage = ref.read(secureStorageServiceProvider);
     await storage.clearCustomerUser();

@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
-import 'package:flutter_app/core/theme/app_theme.dart';
 import 'package:flutter_app/shared/models/money.dart';
+import 'package:flutter_app/shared/widgets/app_back_button.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/orders/presentation/providers/orders_provider.dart';
 
@@ -19,12 +20,21 @@ class KhqrPaymentScreen extends ConsumerStatefulWidget {
 }
 
 class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
+  static const Color _coralOrange = Color(0xFFF95620);
+  static const Color _khqrRed = Color(0xFFE1192A);
+  static const Color _bgColor = Color(0xFFFBFBFC);
+  static const Color _borderColor = Color(0xFFECEEF2);
+  static const Color _softSurface = Color(0xFFF4F5F7);
+  static const Color _textDark = Color(0xFF1A1D26);
+  static const Color _textMuted = Color(0xFF8E95A2);
+
   int _secondsRemaining = 180;
   Timer? _countdownTimer;
   Timer? _pollTimer;
-  bool _isAutoPolling = false; // Disabled by default per user request
+  bool _isAutoPolling = false; // Disabled by default
   bool _isVerifying = false;
   bool _isPaid = false;
+  bool _isLoadingQr = false;
   String? _khqrPayload;
   String? _khqrMd5;
 
@@ -36,10 +46,10 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
 
     _startCountdown();
     _ensureKhqrString();
-    // Do NOT auto poll on init
   }
 
   void _startCountdown() {
+    _countdownTimer?.cancel();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_secondsRemaining > 0) {
         if (mounted) setState(() => _secondsRemaining--);
@@ -50,28 +60,16 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     });
   }
 
-  void _toggleAutoPolling() {
-    if (_isPaid) return;
-    setState(() => _isAutoPolling = !_isAutoPolling);
+  void _toggleAutoPolling(bool enable) {
+    if (_isPaid || _secondsRemaining <= 0) return;
+    setState(() => _isAutoPolling = enable);
 
     if (_isAutoPolling) {
       _startAutoPolling();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('បានបើកការពិនិត្យស្វ័យប្រវត្តិ'),
-          backgroundColor: Color(0xFF0284C7),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      _showToast('បានបើកការពិនិត្យស្វ័យប្រវត្តិ');
     } else {
       _stopAutoPolling();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('បានបិទការពិនិត្យស្វ័យប្រវត្តិ'),
-          backgroundColor: Colors.grey,
-          duration: Duration(seconds: 2),
-        ),
-      );
+      _showToast('បានបិទការពិនិត្យស្វ័យប្រវត្តិ');
     }
   }
 
@@ -93,8 +91,12 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     _pollTimer = null;
   }
 
-  Future<void> _ensureKhqrString() async {
-    if (_khqrPayload != null && _khqrPayload!.isNotEmpty) return;
+  Future<void> _ensureKhqrString({bool forceRegenerate = false}) async {
+    if (!forceRegenerate && _khqrPayload != null && _khqrPayload!.isNotEmpty) {
+      return;
+    }
+
+    if (mounted) setState(() => _isLoadingQr = true);
 
     try {
       final dio = ref.read(dioProvider);
@@ -106,16 +108,24 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
         setState(() {
           _khqrPayload = response.data['data']['qr'];
           _khqrMd5 = response.data['data']['md5'];
+          _secondsRemaining = 180;
+          _isLoadingQr = false;
         });
+        _startCountdown();
+        return;
       }
     } catch (_) {
-      // Offline fallback string
-      if (mounted) {
-        setState(() {
-          _khqrPayload =
-              '00020101021229150011vatana@bkrt5204599953038405405${widget.order.totalAmount.toStringAsFixed(2)}5802KH5919Phum Yeung Online6010Phnom Penh62250107${widget.order.id}0310Phum Yeung6304';
-        });
-      }
+      // Fallback below
+    }
+
+    if (mounted) {
+      setState(() {
+        _khqrPayload ??=
+            '00020101021229150011vatana@bkrt5204599953038405405${widget.order.totalAmount.toStringAsFixed(2)}5802KH5919Phum Yeung Online6010Phnom Penh62250107${widget.order.id}0310Phum Yeung6304';
+        if (forceRegenerate) _secondsRemaining = 180;
+        _isLoadingQr = false;
+      });
+      if (forceRegenerate) _startCountdown();
     }
   }
 
@@ -130,6 +140,24 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
     final minutes = (_secondsRemaining ~/ 60).toString().padLeft(2, '0');
     final seconds = (_secondsRemaining % 60).toString().padLeft(2, '0');
     return '$minutes:$seconds';
+  }
+
+  void _showToast(String message, {Color? backgroundColor}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: backgroundColor ?? _textDark,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _copyOrderId() async {
+    await Clipboard.setData(ClipboardData(text: widget.order.id));
+    _showToast('បានចម្លងលេខកូដវិក្កយបត្រ #${widget.order.id}');
   }
 
   Future<void> _checkPaymentStatus({bool silent = false}) async {
@@ -147,21 +175,16 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
         _onPaymentSuccess();
         return;
       } else if (!silent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('មិនទាន់ឃើញការទូទាត់នៅឡើយទេ។ សូមពិនិត្យមើល App ធនាគាររបស់អ្នក។'),
-            backgroundColor: Colors.orange,
-            duration: Duration(seconds: 2),
-          ),
+        _showToast(
+          'មិនទាន់ឃើញការទូទាត់នៅឡើយទេ។ សូមពិនិត្យមើល App ធនាគាររបស់អ្នក។',
+          backgroundColor: _coralOrange,
         );
       }
     } catch (_) {
       if (!silent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('មិនអាចទាក់ទងម៉ាស៊ីនបម្រើបានទេ សូមព្យាយាមម្តងទៀត'),
-            backgroundColor: Colors.red,
-          ),
+        _showToast(
+          'មិនអាចទាក់ទងម៉ាស៊ីនបម្រើបានទេ សូមព្យាយាមម្តងទៀត',
+          backgroundColor: const Color(0xFFDC2626),
         );
       }
     } finally {
@@ -180,15 +203,12 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
 
     ref.read(ordersProvider.notifier).markOrderAsPaid(widget.order.id);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('🎉 ការទូទាត់តាម Bakong KHQR ទទួលបានជោគជ័យ!'),
-        backgroundColor: Colors.green,
-        duration: Duration(seconds: 2),
-      ),
+    _showToast(
+      'ការទូទាត់តាម Bakong KHQR ទទួលបានជោគជ័យ!',
+      backgroundColor: const Color(0xFF16A34A),
     );
 
-    Future.delayed(const Duration(milliseconds: 1200), () {
+    Future.delayed(const Duration(milliseconds: 1100), () {
       if (mounted) {
         context.go('/order-success/${widget.order.id}');
       }
@@ -198,26 +218,39 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
   @override
   Widget build(BuildContext context) {
     final money = Money(amount: widget.order.totalAmount);
-    final qrData = _khqrPayload ?? 'KHQR://PHUM_YEUNG/${widget.order.id}';
+    final isExpired = _secondsRemaining <= 0 && !_isPaid;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
+      backgroundColor: _bgColor,
       appBar: AppBar(
-        title: const Text('ទូទាត់តាម Bakong KHQR'),
+        backgroundColor: _bgColor,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         centerTitle: true,
+        leadingWidth: 64,
+        leading: const AppBackButton(),
+        title: const Text(
+          'ទូទាត់តាម Bakong KHQR',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: _textDark,
+          ),
+        ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         child: Column(
           children: [
-            // Authentic KHQR Card
+            // Authentic KHQR Ticket Card
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: _borderColor),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
+                    color: Colors.black.withValues(alpha: 0.05),
                     blurRadius: 20,
                     offset: const Offset(0, 6),
                   ),
@@ -225,258 +258,444 @@ class _KhqrPaymentScreenState extends ConsumerState<KhqrPaymentScreen> {
               ),
               child: Column(
                 children: [
-                  // Red Header
+                  // KHQR Red Brand Header + Live Timer Pill
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                     decoration: const BoxDecoration(
-                      color: Color(0xFFE1192A),
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                      color: _khqrRed,
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(23)),
                     ),
-                    child: Column(
-                      children: const [
-                        Text(
-                          'KHQR',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 26,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 3,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'National Bank of Cambodia (NBC)',
-                          style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w500),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 18),
-
-                  // Merchant Details
-                  const Text(
-                    'ភោជនីយដ្ឋាន ភូមិយើង',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1E293B)),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'លេខវិក្កយបត្រ: #${widget.order.id}',
-                    style: const TextStyle(color: Color(0xFF64748B), fontSize: 13, fontWeight: FontWeight.w500),
-                  ),
-
-                  const SizedBox(height: 14),
-
-                  // Dual Currency Amount
-                  Text(
-                    money.format(targetCurrency: Currency.usd),
-                    style: const TextStyle(
-                      fontSize: 34,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFFE1192A),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    money.format(targetCurrency: Currency.khr),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      color: Color(0xFF475569),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-
-                  const SizedBox(height: 18),
-
-                  // QR Code Image Container
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE2E8F0), width: 1.5),
-                    ),
-                    child: QrImageView(
-                      data: qrData,
-                      version: QrVersions.auto,
-                      size: 230.0,
-                      backgroundColor: Colors.white,
-                      eyeStyle: const QrEyeStyle(
-                        eyeShape: QrEyeShape.square,
-                        color: Color(0xFF0F172A),
-                      ),
-                      dataModuleStyle: const QrDataModuleStyle(
-                        dataModuleShape: QrDataModuleShape.square,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // Countdown & Status
-                  if (_isPaid)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.green.shade50,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.green.shade200),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: const [
-                          Icon(Icons.check_circle, color: Colors.green, size: 18),
-                          SizedBox(width: 8),
-                          Text(
-                            'បានទូទាត់រួចរាល់',
-                            style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Icon(Icons.timer_outlined, size: 18, color: Colors.orange),
-                        const SizedBox(width: 6),
-                        Text(
-                          'សុពលភាពនៅសល់៖ $_formattedTime នាទី',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange,
+                        const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'KHQR',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 2.5,
+                              ),
+                            ),
+                            SizedBox(height: 1),
+                            Text(
+                              'National Bank of Cambodia',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _isPaid
+                                ? const Color(0xFF16A34A)
+                                : Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _isPaid
+                                    ? Icons.check_circle_rounded
+                                    : Icons.timer_outlined,
+                                size: 15,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                _isPaid
+                                    ? 'រួចរាល់'
+                                    : (isExpired ? 'ផុតកំណត់' : _formattedTime),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-
-                  const SizedBox(height: 12),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 24),
-                    child: Text(
-                      'គាំទ្រការស្កេនជាមួយគ្រប់កម្មវិធីធនាគារ៖ ABA Mobile, ACLEDA mobile, Wing Bank, TrueMoney, Chip Mong Bank និងធនាគារ Bakong ផ្សេងៗ។',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Color(0xFF64748B), height: 1.4),
-                    ),
                   ),
 
-                  const SizedBox(height: 20),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'ភោជនីយដ្ឋាន ភូមិយើង',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15.5,
+                                      color: _textDark,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  InkWell(
+                                    onTap: _copyOrderId,
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          'វិក្កយបត្រ #${widget.order.id}',
+                                          style: const TextStyle(
+                                            color: _textMuted,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        const Icon(
+                                          Icons.copy_rounded,
+                                          size: 13,
+                                          color: _textMuted,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  money.format(targetCurrency: Currency.usd),
+                                  style: const TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w800,
+                                    color: _textDark,
+                                    height: 1.1,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _softSurface,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    money.format(targetCurrency: Currency.khr),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: _textMuted,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 18),
+                        _buildDashedDivider(),
+                        const SizedBox(height: 20),
+
+                        // Crisp QR Code Box
+                        Container(
+                          width: 244,
+                          height: 244,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: _borderColor, width: 1.5),
+                          ),
+                          child: _isLoadingQr || _khqrPayload == null
+                              ? const Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CircularProgressIndicator(
+                                        color: _coralOrange,
+                                        strokeWidth: 2.5,
+                                      ),
+                                      SizedBox(height: 12),
+                                      Text(
+                                        'កំពុងបង្កើត QR...',
+                                        style: TextStyle(
+                                          color: _textMuted,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    Opacity(
+                                      opacity: isExpired ? 0.2 : 1.0,
+                                      child: QrImageView(
+                                        data: _khqrPayload!,
+                                        version: QrVersions.auto,
+                                        size: 212.0,
+                                        backgroundColor: Colors.white,
+                                        eyeStyle: const QrEyeStyle(
+                                          eyeShape: QrEyeShape.square,
+                                          color: _textDark,
+                                        ),
+                                        dataModuleStyle: const QrDataModuleStyle(
+                                          dataModuleShape: QrDataModuleShape.square,
+                                          color: _textDark,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isExpired)
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: _coralOrange,
+                                          foregroundColor: Colors.white,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 10,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(24),
+                                          ),
+                                        ),
+                                        onPressed: () =>
+                                            _ensureKhqrString(forceRegenerate: true),
+                                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                                        label: const Text(
+                                          'បង្កើត QR ថ្មី',
+                                          style: TextStyle(fontWeight: FontWeight.w700),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                        ),
+
+                        const SizedBox(height: 16),
+
+                        if (_isPaid)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF3),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  color: Color(0xFF16A34A),
+                                  size: 18,
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  'បានទូទាត់រួចរាល់',
+                                  style: TextStyle(
+                                    color: Color(0xFF16A34A),
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          const Text(
+                            'ស្កេនបានគ្រប់ធនាគារ៖ ABA • ACLEDA • Wing • Chip Mong • Bakong',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: _textMuted,
+                              height: 1.4,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
-            // Active Auto-Polling Banner
-            if (_isAutoPolling && !_isPaid) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF93C5FD), width: 1.2),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
-                    SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2563EB)),
-                    ),
-                    SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        'កំពុងពិនិត្យស្វ័យប្រវត្តិរៀងរាល់ ៨ វិនាទីម្តង...',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF1D4ED8),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            // Clean Auto-Check Toggle Card
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: _borderColor),
               ),
-              const SizedBox(height: 14),
-            ],
-
-            // Two Buttons: Manual Check & Auto Check
-            Row(
-              children: [
-                // 1. Manual Check Button
-                Expanded(
-                  child: SizedBox(
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryColor,
-                        foregroundColor: Colors.white,
-                        elevation: 1,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: (_isVerifying || _isPaid) ? null : () => _checkPaymentStatus(silent: false),
-                      icon: _isVerifying
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Icon(Icons.touch_app_outlined, size: 20),
-                      label: Text(
-                        _isVerifying ? 'កំពុងឆែក...' : 'ពិនិត្យដោយដៃ\n',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, height: 1.2),
-                      ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: _isAutoPolling
+                          ? const Color(0xFFFFF4ED)
+                          : _softSurface,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.autorenew_rounded,
+                      size: 20,
+                      color: _isAutoPolling ? _coralOrange : _textMuted,
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                // 2. Auto Check Button (Toggle ON/OFF)
-                Expanded(
-                  child: SizedBox(
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _isAutoPolling ? const Color(0xFF0284C7) : const Color(0xFF475569),
-                        foregroundColor: Colors.white,
-                        elevation: 1,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: _isPaid ? null : _toggleAutoPolling,
-                      icon: Icon(
-                        _isAutoPolling ? Icons.pause_circle_filled : Icons.autorenew,
-                        size: 20,
-                      ),
-                      label: Text(
-                        _isAutoPolling ? 'ស្វ័យប្រវត្តិ (បើក)\n(Auto: ON)' : 'ពិនិត្យស្វ័យប្រវត្តិ\n(Auto: OFF)',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, height: 1.2),
-                      ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'ពិនិត្យការទូទាត់ស្វ័យប្រវត្តិ',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: _textDark,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _isAutoPolling
+                              ? 'កំពុងពិនិត្យរៀងរាល់ ៨ វិនាទីម្តង...'
+                              : 'បើកដើម្បីផ្ទៀងផ្ទាត់ការបង់ប្រាក់ស្វ័យប្រវត្តិ',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: _isAutoPolling ? _coralOrange : _textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  Switch.adaptive(
+                    value: _isAutoPolling,
+                    activeTrackColor: _coralOrange,
+                    onChanged: (_isPaid || isExpired) ? null : _toggleAutoPolling,
+                  ),
+                ],
+              ),
             ),
-
-            const SizedBox(height: 16),
-
-            // Cancel / Back Button
-            TextButton.icon(
-              onPressed: () => context.pop(),
-              icon: const Icon(Icons.arrow_back, size: 18),
-              label: const Text('ត្រឡប់ក្រោយ'),
-            ),
-
-            const SizedBox(height: 16),
           ],
         ),
       ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: const Border(top: BorderSide(color: _borderColor)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 16,
+              offset: const Offset(0, -4),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child: SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor:
+                      _isPaid ? const Color(0xFF16A34A) : _coralOrange,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+                onPressed: (_isVerifying || _isPaid || _isLoadingQr)
+                    ? null
+                    : () => _checkPaymentStatus(silent: false),
+                child: _isVerifying
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.2,
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            _isPaid
+                                ? Icons.check_circle_rounded
+                                : Icons.verified_outlined,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _isPaid
+                                ? 'បានទូទាត់ជោគជ័យ'
+                                : 'ខ្ញុំបានបង់ប្រាក់រួច (ពិនិត្យឥឡូវនេះ)',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDashedDivider() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const dashWidth = 6.0;
+        const dashSpace = 4.0;
+        final dashCount =
+            (constraints.maxWidth / (dashWidth + dashSpace)).floor();
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(
+            dashCount,
+            (_) => Container(
+              width: dashWidth,
+              height: 1.2,
+              color: _borderColor,
+            ),
+          ),
+        );
+      },
     );
   }
 }

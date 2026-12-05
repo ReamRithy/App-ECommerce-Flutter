@@ -12,13 +12,18 @@ import '../../features/orders/presentation/screens/order_detail_screen.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
 import '../../features/product_detail/presentation/screens/product_detail_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
-import '../../features/scan/presentation/screens/product_scan_screen.dart';
+import '../../features/splash/presentation/screens/splash_screen.dart';
 import '../../features/wishlist/presentation/screens/wishlist_screen.dart';
 import '../../shared/widgets/main_shell.dart';
 
 final appRouter = GoRouter(
-  initialLocation: '/',
+  initialLocation: '/splash',
   routes: [
+    GoRoute(
+      path: '/splash',
+      name: 'splash',
+      builder: (context, state) => const SplashScreen(),
+    ),
     // StatefulShellRoute preserves all 5 tab states and scroll positions via IndexedStack
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
@@ -38,15 +43,6 @@ final appRouter = GoRouter(
               path: '/catalog',
               name: 'catalog',
               builder: (context, state) => const CatalogScreen(),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/scan',
-              name: 'scan',
-              builder: (context, state) => const ProductScanScreen(),
             ),
           ],
         ),

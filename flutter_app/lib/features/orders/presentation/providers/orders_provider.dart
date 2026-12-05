@@ -9,6 +9,28 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
     return [];
   }
 
+  Future<void> refreshOrders() async {
+    await _fetchOrders();
+  }
+
+  Future<OrderEntity?> refreshOrderById(String orderId) async {
+    try {
+      final dio = ref.read(dioProvider);
+      final response = await dio.get('/orders/$orderId');
+      if (response.statusCode == 200 && response.data['data'] != null) {
+        final updated = OrderEntity.fromJson(response.data['data']);
+        state = [
+          updated,
+          ...state.where((o) => o.id != updated.id),
+        ];
+        return updated;
+      }
+    } catch (_) {
+      // Keep cached order if offline or backend unavailable
+    }
+    return findById(orderId);
+  }
+
   Future<void> _fetchOrders() async {
     try {
       final dio = ref.read(dioProvider);

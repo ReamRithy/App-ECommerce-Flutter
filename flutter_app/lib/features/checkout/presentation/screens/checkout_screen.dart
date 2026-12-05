@@ -1,8 +1,9 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_app/core/theme/app_theme.dart';
 import 'package:flutter_app/shared/models/money.dart';
+import 'package:flutter_app/shared/widgets/app_back_button.dart';
 import 'package:flutter_app/features/cart/presentation/providers/cart_provider.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/checkout/domain/models/checkout_models.dart';
@@ -10,6 +11,13 @@ import 'package:flutter_app/features/checkout/presentation/providers/checkout_pr
 
 class CheckoutScreen extends ConsumerWidget {
   const CheckoutScreen({super.key});
+
+  static const Color _coralOrange = Color(0xFFF95620);
+  static const Color _bgColor = Color(0xFFFBFBFC);
+  static const Color _borderColor = Color(0xFFECEEF2);
+  static const Color _softSurface = Color(0xFFF4F5F7);
+  static const Color _textDark = Color(0xFF1A1D26);
+  static const Color _textMuted = Color(0xFF8E95A2);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -20,249 +28,549 @@ class CheckoutScreen extends ConsumerWidget {
     final subtotal = cartState.subtotal;
     final discount = cartState.discountAmount;
     final shippingFee = checkoutState.shippingOption.fee;
-    final finalTotal = (subtotal - discount + shippingFee) > 0 ? (subtotal - discount + shippingFee) : 0.0;
+    final rawTotal = subtotal - discount + shippingFee;
+    final finalTotal = rawTotal > 0 ? rawTotal : 0.0;
+    final totalMoney = Money(amount: finalTotal);
+    final hasItems = cartState.itemList.isNotEmpty;
 
     return Scaffold(
+      backgroundColor: _bgColor,
       appBar: AppBar(
-        title: const Text('ការទូទាត់ប្រាក់'),
+        backgroundColor: _bgColor,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: true,
+        leadingWidth: 64,
+        leading: const AppBackButton(),
+        title: const Text(
+          'បញ្ជាក់ការកុម្ម៉ង់',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: _textDark,
+          ),
+        ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionTitle('១. អាសយដ្ឋានដឹកជញ្ជូន'),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
+      body: !hasItems
+          ? _buildEmptyCartState(context)
+          : SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.location_on, color: AppTheme.primaryColor, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            checkoutState.address.name,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '(${checkoutState.address.phone})',
-                            style: const TextStyle(color: Colors.grey, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                      TextButton(
-                        onPressed: () => _showEditAddressDialog(context, ref, checkoutState.address),
-                        child: const Text('កែប្រែ'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${checkoutState.address.street}, ${checkoutState.address.city}',
-                    style: const TextStyle(color: Color(0xFF475569), fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
+                  // 1. Delivery Address Card
+                  _sectionHeader('អាសយដ្ឋានដឹកជញ្ជូន'),
+                  const SizedBox(height: 10),
+                  _buildAddressCard(context, ref, checkoutState.address),
+                  const SizedBox(height: 22),
 
-            const SizedBox(height: 20),
+                  // 2. Order Items Preview Card
+                  _sectionHeader('មុខម្ហូបដែលបានជ្រើសរើស (${cartState.itemList.length})'),
+                  const SizedBox(height: 10),
+                  _buildItemsPreviewCard(cartState),
+                  const SizedBox(height: 22),
 
-            _sectionTitle('២. ជម្រើសសេវាដឹក'),
-            const SizedBox(height: 8),
-            _shippingOptionTile(
-              context: context,
-              ref: ref,
-              option: const ShippingOption(
-                id: 'standard',
-                title: 'សេវាធម្មតា',
-                description: 'ដឹកជញ្ជូនរហ័សទូទាំងប្រទេស (1 - 2 ថ្ងៃ)',
-                fee: 0.00,
-                estimatedTime: '1 - 2 ថ្ងៃ',
-              ),
-              isSelected: checkoutState.shippingOption.id == 'standard',
-            ),
-            const SizedBox(height: 8),
-            _shippingOptionTile(
-              context: context,
-              ref: ref,
-              option: const ShippingOption(
-                id: 'express',
-                title: 'សេវាបន្ទាន់',
-                description: 'ដឹកជូនក្នុងរាជធានីភ្នំពេញ ក្រោម 2 ម៉ោង',
-                fee: 3.00,
-                estimatedTime: '2 ម៉ោង',
-              ),
-              isSelected: checkoutState.shippingOption.id == 'express',
-            ),
-
-            const SizedBox(height: 20),
-
-            _sectionTitle('៣. វិធីសាស្រ្តទូទាត់ប្រាក់'),
-            const SizedBox(height: 8),
-
-            _paymentMethodTile(
-              ref: ref,
-              method: PaymentMethod.khqr,
-              icon: Icons.qr_code_scanner,
-              iconColor: const Color(0xFFE1192A),
-              title: 'Bakong KHQR (ABA, ACLEDA, Wing, etc.)',
-              subtitle: 'ស្កេនទូទាត់ភ្លាមៗជាមួយគ្រប់ App ធនាគារក្នុងស្រុក',
-              isRecommended: true,
-              isSelected: checkoutState.paymentMethod == PaymentMethod.khqr,
-            ),
-            const SizedBox(height: 8),
-
-            _paymentMethodTile(
-              ref: ref,
-              method: PaymentMethod.cod,
-              icon: Icons.local_shipping_outlined,
-              iconColor: Colors.teal,
-              title: 'ទូទាត់ប្រាក់ពេលទំនិញមកដល់',
-              subtitle: 'ពិនិត្យទំនិញរួច ទើបប្រគល់ប្រាក់ជូនអ្នកដឹកជញ្ជូន',
-              isSelected: checkoutState.paymentMethod == PaymentMethod.cod,
-            ),
-            const SizedBox(height: 8),
-
-            _paymentMethodTile(
-              ref: ref,
-              method: PaymentMethod.card,
-              icon: Icons.credit_card,
-              iconColor: Colors.blueAccent,
-              title: 'កាតធនាគារ',
-              subtitle: 'ទូទាត់តាមកាតឥណទាន ឬឥណពន្ធ',
-              isSelected: checkoutState.paymentMethod == PaymentMethod.card,
-            ),
-
-            const SizedBox(height: 20),
-
-            _sectionTitle('៤. សង្ខេបការចំណាយ'),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                children: [
-                  _summaryRow('តម្លៃទំនិញសរុប:', Money(amount: subtotal).format(targetCurrency: Currency.usd)),
-                  if (discount > 0) ...[
-                    const SizedBox(height: 8),
-                    _summaryRow(
-                      'បញ្ចុះតម្លៃ (${cartState.promoCode}):',
-                      '-${Money(amount: discount).format(targetCurrency: Currency.usd)}',
-                      color: Colors.green,
+                  // 3. Delivery Options
+                  _sectionHeader('ជម្រើសសេវាដឹកជញ្ជូន'),
+                  const SizedBox(height: 10),
+                  _shippingOptionTile(
+                    ref: ref,
+                    icon: Icons.delivery_dining_rounded,
+                    option: const ShippingOption(
+                      id: 'standard',
+                      title: 'សេវាដឹកជញ្ជូនធម្មតា',
+                      description: 'ដឹកជញ្ជូនជូនដល់ទីតាំង (30 - 45 នាទី)',
+                      fee: 0.00,
+                      estimatedTime: '30 - 45 នាទី',
                     ),
-                  ],
-                  const SizedBox(height: 8),
-                  _summaryRow(
-                    'ថ្លៃដឹកជញ្ជូន:',
-                    Money(amount: shippingFee).format(targetCurrency: Currency.usd),
+                    isSelected: checkoutState.shippingOption.id == 'standard',
                   ),
-                  const Divider(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('ទឹកប្រាក់សរុបត្រូវបង់:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            Money(amount: finalTotal).format(targetCurrency: Currency.usd),
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
-                          ),
-                          Text(
-                            Money(amount: finalTotal).format(targetCurrency: Currency.khr),
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  const SizedBox(height: 10),
+                  _shippingOptionTile(
+                    ref: ref,
+                    icon: Icons.flash_on_rounded,
+                    option: const ShippingOption(
+                      id: 'express',
+                      title: 'សេវាដឹកជញ្ជូនរហ័សទាន់ចិត្ត',
+                      description: 'ដឹកជូនភ្លាមៗក្នុងរាជធានីភ្នំពេញ (15 - 25 នាទី)',
+                      fee: 3.00,
+                      estimatedTime: '15 - 25 នាទី',
+                    ),
+                    isSelected: checkoutState.shippingOption.id == 'express',
+                  ),
+                  const SizedBox(height: 22),
+
+                  // 4. Payment Methods
+                  _sectionHeader('វិធីសាស្រ្តទូទាត់ប្រាក់'),
+                  const SizedBox(height: 10),
+                  _paymentMethodTile(
+                    ref: ref,
+                    method: PaymentMethod.khqr,
+                    icon: Icons.qr_code_2_rounded,
+                    iconColor: const Color(0xFFE1192A),
+                    title: 'Bakong KHQR',
+                    subtitle: 'ស្កេនទូទាត់ភ្លាមៗជាមួយ ABA, ACLEDA, Wing...',
+                    badgeText: 'ពេញនិយម',
+                    isSelected: checkoutState.paymentMethod == PaymentMethod.khqr,
+                  ),
+                  const SizedBox(height: 10),
+                  _paymentMethodTile(
+                    ref: ref,
+                    method: PaymentMethod.cod,
+                    icon: Icons.payments_outlined,
+                    iconColor: const Color(0xFF0D9488),
+                    title: 'ទូទាត់ពេលទំនិញមកដល់ (COD)',
+                    subtitle: 'ប្រគល់ប្រាក់ផ្ទាល់ជូនអ្នកដឹកជញ្ជូនពេលទទួលអាហារ',
+                    isSelected: checkoutState.paymentMethod == PaymentMethod.cod,
+                  ),
+                  const SizedBox(height: 10),
+                  _paymentMethodTile(
+                    ref: ref,
+                    method: PaymentMethod.card,
+                    icon: Icons.credit_card_rounded,
+                    iconColor: const Color(0xFF2563EB),
+                    title: 'កាតធនាគារ (Visa / Mastercard)',
+                    subtitle: 'ទូទាត់តាមកាតឥណទាន ឬឥណពន្ធ',
+                    isSelected: checkoutState.paymentMethod == PaymentMethod.card,
+                  ),
+                  const SizedBox(height: 22),
+
+                  // 5. Cost Breakdown
+                  _sectionHeader('សង្ខេបការចំណាយ'),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: _borderColor),
+                    ),
+                    child: Column(
+                      children: [
+                        _summaryRow(
+                          'តម្លៃមុខម្ហូបសរុប',
+                          Money(amount: subtotal).format(targetCurrency: Currency.usd),
+                        ),
+                        if (discount > 0) ...[
+                          const SizedBox(height: 10),
+                          _summaryRow(
+                            'បញ្ចុះតម្លៃ (${cartState.promoCode})',
+                            '-${Money(amount: discount).format(targetCurrency: Currency.usd)}',
+                            color: const Color(0xFF16A34A),
                           ),
                         ],
-                      ),
-                    ],
+                        const SizedBox(height: 10),
+                        _summaryRow(
+                          'ថ្លៃដឹកជញ្ជូន',
+                          shippingFee == 0
+                              ? 'ឥតគិតថ្លៃ'
+                              : Money(amount: shippingFee).format(targetCurrency: Currency.usd),
+                          color: shippingFee == 0 ? const Color(0xFF16A34A) : _textDark,
+                        ),
+                        const Divider(height: 24, color: _borderColor),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'ទឹកប្រាក់សរុបត្រូវបង់',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                                color: _textDark,
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  totalMoney.format(targetCurrency: Currency.usd),
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    color: _coralOrange,
+                                  ),
+                                ),
+                                Text(
+                                  totalMoney.format(targetCurrency: Currency.khr),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: _textMuted,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
+      bottomNavigationBar: !hasItems
+          ? null
+          : _buildStickyBottomBar(
+              context: context,
+              cartState: cartState,
+              checkoutState: checkoutState,
+              checkoutNotifier: checkoutNotifier,
+              subtotal: subtotal,
+              discount: discount,
+              finalTotal: finalTotal,
+            ),
+    );
+  }
 
-            const SizedBox(height: 28),
-
+  Widget _buildEmptyCartState(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 76,
+              height: 76,
+              decoration: const BoxDecoration(
+                color: _softSurface,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.shopping_bag_outlined,
+                size: 36,
+                color: _coralOrange,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'កន្ត្រកទំនិញទទេ',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: _textDark,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'សូមជ្រើសរើសមុខម្ហូបជាមុនសិន មុននឹងធ្វើការបញ្ជាទិញ។',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _textMuted, fontSize: 13),
+            ),
+            const SizedBox(height: 22),
             SizedBox(
-              width: double.infinity,
-              height: 52,
+              height: 48,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  backgroundColor: _coralOrange,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
                 ),
-                onPressed: checkoutState.isSubmitting
-                    ? null
-                    : () async {
-                        final orderItems = cartState.itemList
-                            .map((item) => OrderItemEntity(
-                                  productId: item.product.id,
-                                  name: item.product.name,
-                                  price: item.product.price,
-                                  image: item.product.primaryImage,
-                                  quantity: item.quantity,
-                                  subtotal: item.subtotal,
-                                ))
-                            .toList();
-
-                        final order = await checkoutNotifier.placeOrder(
-                          items: orderItems,
-                          subtotal: subtotal,
-                          discount: discount,
-                          promoCode: cartState.promoCode,
-                        );
-
-                        if (order != null && context.mounted) {
-                          if (order.paymentMethod == PaymentMethod.khqr) {
-                            context.push('/khqr-payment', extra: order);
-                          } else {
-                            context.go('/order-success/${order.id}');
-                          }
-                        }
-                      },
-                child: checkoutState.isSubmitting
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.lock_outline, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            checkoutState.paymentMethod == PaymentMethod.khqr
-                                ? 'បន្តទៅកាន់ការទូទាត់ KHQR (\$${finalTotal.toStringAsFixed})'
-                                : 'បញ្ជាក់ការកុម្ម៉ង់ (\$${finalTotal.toStringAsFixed})',
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
+                onPressed: () => context.go('/catalog'),
+                child: const Text(
+                  'ទៅជ្រើសរើសមុខម្ហូប',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
             ),
-
-            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
 
-  Widget _sectionTitle(String text) {
+  Widget _buildAddressCard(
+    BuildContext context,
+    WidgetRef ref,
+    ShippingAddress address,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.025),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: Color(0xFFFFF4ED),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.location_on_rounded,
+              color: _coralOrange,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${address.name}  •  ${address.phone}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14.5,
+                    color: _textDark,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${address.street}, ${address.city}',
+                  style: const TextStyle(
+                    color: _textMuted,
+                    fontSize: 12.5,
+                    height: 1.35,
+                  ),
+                ),
+                if (address.note != null && address.note!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'ចំណាំ៖ ${address.note}',
+                    style: const TextStyle(
+                      color: _coralOrange,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => _showEditAddressSheet(context, ref, address),
+            style: TextButton.styleFrom(
+              foregroundColor: _coralOrange,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              'កែប្រែ',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildItemsPreviewCard(CartState cartState) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _borderColor),
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: cartState.itemList.length,
+        separatorBuilder: (context, index) => const Divider(height: 18, color: _borderColor),
+        itemBuilder: (context, index) {
+          final item = cartState.itemList[index];
+          return Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: item.product.primaryImage.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: item.product.primaryImage,
+                        width: 52,
+                        height: 52,
+                        fit: BoxFit.cover,
+                        placeholder: (context, url) => Container(
+                          width: 52,
+                          height: 52,
+                          color: _softSurface,
+                        ),
+                        errorWidget: (context, url, error) => Container(
+                          width: 52,
+                          height: 52,
+                          color: _softSurface,
+                          child: const Icon(Icons.restaurant, color: _textMuted),
+                        ),
+                      )
+                    : Container(
+                        width: 52,
+                        height: 52,
+                        color: _softSurface,
+                        child: const Icon(Icons.fastfood_rounded, color: _coralOrange),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.product.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: _textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '\$${item.product.price.toStringAsFixed(2)}  x  ${item.quantity}',
+                      style: const TextStyle(
+                        color: _textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                '\$${item.subtotal.toStringAsFixed(2)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: _textDark,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildStickyBottomBar({
+    required BuildContext context,
+    required CartState cartState,
+    required CheckoutState checkoutState,
+    required CheckoutNotifier checkoutNotifier,
+    required double subtotal,
+    required double discount,
+    required double finalTotal,
+  }) {
+    final formattedTotal = finalTotal.toStringAsFixed(2);
+    final buttonText = checkoutState.paymentMethod == PaymentMethod.khqr
+        ? 'បន្តទៅទូទាត់ KHQR  •  \$$formattedTotal'
+        : 'បញ្ជាក់ការកុម្ម៉ង់  •  \$$formattedTotal';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(top: BorderSide(color: _borderColor)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _coralOrange,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+              ),
+              onPressed: checkoutState.isSubmitting
+                  ? null
+                  : () async {
+                      final orderItems = cartState.itemList
+                          .map((item) => OrderItemEntity(
+                                productId: item.product.id,
+                                name: item.product.name,
+                                price: item.product.price,
+                                image: item.product.primaryImage,
+                                quantity: item.quantity,
+                                subtotal: item.subtotal,
+                              ))
+                          .toList();
+
+                      final order = await checkoutNotifier.placeOrder(
+                        items: orderItems,
+                        subtotal: subtotal,
+                        discount: discount,
+                        promoCode: cartState.promoCode,
+                      );
+
+                      if (order != null && context.mounted) {
+                        if (order.paymentMethod == PaymentMethod.khqr) {
+                          context.push('/khqr-payment', extra: order);
+                        } else {
+                          context.go('/order-success/${order.id}');
+                        }
+                      }
+                    },
+              child: checkoutState.isSubmitting
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2.2,
+                      ),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          checkoutState.paymentMethod == PaymentMethod.khqr
+                              ? Icons.qr_code_2_rounded
+                              : Icons.check_circle_outline_rounded,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          buttonText,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String text) {
     return Text(
       text,
-      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.textDark),
+      style: const TextStyle(
+        fontSize: 15.5,
+        fontWeight: FontWeight.w700,
+        color: _textDark,
+      ),
     );
   }
 
@@ -270,54 +578,82 @@ class CheckoutScreen extends ConsumerWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(color: Colors.grey, fontSize: 13)),
+        Text(label, style: const TextStyle(color: _textMuted, fontSize: 13)),
         Text(
           value,
-          style: TextStyle(fontWeight: FontWeight.w600, color: color ?? Colors.black87, fontSize: 13),
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: color ?? _textDark,
+            fontSize: 13.5,
+          ),
         ),
       ],
     );
   }
 
   Widget _shippingOptionTile({
-    required BuildContext context,
     required WidgetRef ref,
+    required IconData icon,
     required ShippingOption option,
     required bool isSelected,
   }) {
     return InkWell(
       onTap: () => ref.read(checkoutProvider.notifier).selectShippingOption(option),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          color: isSelected ? const Color(0xFFFFF8F5) : Colors.white,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSelected ? AppTheme.primaryColor : const Color(0xFFE2E8F0),
+            color: isSelected ? _coralOrange : _borderColor,
             width: isSelected ? 1.5 : 1.0,
           ),
         ),
         child: Row(
           children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppTheme.primaryColor : Colors.grey,
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: isSelected ? _coralOrange.withValues(alpha: 0.12) : _softSurface,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: isSelected ? _coralOrange : _textMuted,
+                size: 20,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(option.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  Text(
+                    option.title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                      color: _textDark,
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  Text(option.description, style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                  Text(
+                    option.description,
+                    style: const TextStyle(color: _textMuted, fontSize: 11.5),
+                  ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             Text(
-              '\$${option.fee.toStringAsFixed(2)}',
-              style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
+              option.fee == 0 ? 'ឥតគិតថ្លៃ' : '\$${option.fee.toStringAsFixed(2)}',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: option.fee == 0 ? const Color(0xFF16A34A) : _coralOrange,
+              ),
             ),
           ],
         ),
@@ -332,30 +668,33 @@ class CheckoutScreen extends ConsumerWidget {
     required Color iconColor,
     required String title,
     required String subtitle,
-    bool isRecommended = false,
+    String? badgeText,
     required bool isSelected,
   }) {
     return InkWell(
       onTap: () => ref.read(checkoutProvider.notifier).selectPaymentMethod(method),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          color: isSelected ? const Color(0xFFFFF8F5) : Colors.white,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSelected ? AppTheme.primaryColor : const Color(0xFFE2E8F0),
+            color: isSelected ? _coralOrange : _borderColor,
             width: isSelected ? 1.5 : 1.0,
           ),
         ),
         child: Row(
           children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? AppTheme.primaryColor : Colors.grey,
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: iconColor, size: 22),
             ),
-            const SizedBox(width: 12),
-            Icon(icon, color: iconColor, size: 24),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -364,28 +703,58 @@ class CheckoutScreen extends ConsumerWidget {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: _textDark,
+                          ),
+                        ),
                       ),
-                      if (isRecommended) ...[
+                      if (badgeText != null) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
                             color: const Color(0xFFFEF2F2),
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Text(
-                            'ពេញនិយម',
-                            style: TextStyle(color: Color(0xFFE1192A), fontSize: 9, fontWeight: FontWeight.bold),
+                          child: Text(
+                            badgeText,
+                            style: const TextStyle(
+                              color: Color(0xFFE1192A),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(subtitle, style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(color: _textMuted, fontSize: 11.5),
+                  ),
                 ],
               ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: isSelected ? _coralOrange : Colors.transparent,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isSelected ? _coralOrange : const Color(0xFFD1D5DB),
+                  width: 1.5,
+                ),
+              ),
+              child: isSelected
+                  ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
+                  : null,
             ),
           ],
         ),
@@ -393,63 +762,140 @@ class CheckoutScreen extends ConsumerWidget {
     );
   }
 
-  void _showEditAddressDialog(BuildContext context, WidgetRef ref, ShippingAddress current) {
+  void _showEditAddressSheet(
+    BuildContext context,
+    WidgetRef ref,
+    ShippingAddress current,
+  ) {
     final nameCtrl = TextEditingController(text: current.name);
     final phoneCtrl = TextEditingController(text: current.phone);
     final cityCtrl = TextEditingController(text: current.city);
     final streetCtrl = TextEditingController(text: current.street);
+    final noteCtrl = TextEditingController(text: current.note ?? '');
 
-    showDialog(
+    showModalBottomSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('កែប្រែអាសយដ្ឋានដឹកជញ្ជូន'),
-        content: SingleChildScrollView(
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'ឈ្មោះអ្នកទទួល'),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: _borderColor,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: phoneCtrl,
-                decoration: const InputDecoration(labelText: 'លេខទូរស័ព្ទ'),
+              const SizedBox(height: 16),
+              const Text(
+                'កែប្រែអាសយដ្ឋានដឹកជញ្ជូន',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: _textDark,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _sheetTextField(nameCtrl, 'ឈ្មោះអ្នកទទួល', Icons.person_outline),
+              const SizedBox(height: 12),
+              _sheetTextField(
+                phoneCtrl,
+                'លេខទូរស័ព្ទ',
+                Icons.phone_outlined,
                 keyboardType: TextInputType.phone,
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: cityCtrl,
-                decoration: const InputDecoration(labelText: 'រាជធានី / ខេត្ត'),
+              const SizedBox(height: 12),
+              _sheetTextField(cityCtrl, 'រាជធានី / ខេត្ត', Icons.location_city_outlined),
+              const SizedBox(height: 12),
+              _sheetTextField(streetCtrl, 'ផ្ទះលេខ / ផ្លូវ / សង្កាត់', Icons.home_outlined),
+              const SizedBox(height: 12),
+              _sheetTextField(
+                noteCtrl,
+                'ចំណាំបន្ថែមសម្រាប់អ្នកដឹកជញ្ជូន (ស្រេចចិត្ត)',
+                Icons.note_alt_outlined,
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: streetCtrl,
-                decoration: const InputDecoration(labelText: 'ផ្ទះលេខ / ផ្លូវ'),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _coralOrange,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                  ),
+                  onPressed: () {
+                    ref.read(checkoutProvider.notifier).updateAddress(
+                          ShippingAddress(
+                            name: nameCtrl.text.trim(),
+                            phone: phoneCtrl.text.trim(),
+                            city: cityCtrl.text.trim(),
+                            street: streetCtrl.text.trim(),
+                            note: noteCtrl.text.trim().isEmpty
+                                ? null
+                                : noteCtrl.text.trim(),
+                          ),
+                        );
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text(
+                    'រក្សាទុកអាសយដ្ឋាន',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('បោះបង់'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              ref.read(checkoutProvider.notifier).updateAddress(
-                    ShippingAddress(
-                      name: nameCtrl.text,
-                      phone: phoneCtrl.text,
-                      city: cityCtrl.text,
-                      street: streetCtrl.text,
-                    ),
-                  );
-              Navigator.pop(ctx);
-            },
-            child: const Text('រក្សាទុក'),
-          ),
-        ],
+      ),
+    );
+  }
+
+  Widget _sheetTextField(
+    TextEditingController controller,
+    String label,
+    IconData icon, {
+    TextInputType? keyboardType,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: keyboardType,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, size: 20, color: _textMuted),
+        filled: true,
+        fillColor: _softSurface,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: _borderColor),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: _coralOrange),
+        ),
       ),
     );
   }

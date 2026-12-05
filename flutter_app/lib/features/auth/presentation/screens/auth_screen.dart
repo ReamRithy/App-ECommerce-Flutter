@@ -1,10 +1,18 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../shared/widgets/app_back_button.dart';
 import '../providers/customer_auth_provider.dart';
 
 enum AuthMode { login, register, verify }
+
+const Color _kAuthOrange = Color(0xFFF95620);
+const Color _kAuthOrangeDeep = Color(0xFFC9390C);
+const Color _kFieldFill = Color(0xFFF4F4F6);
+const Color _kTextDark = Color(0xFF1A1A1A);
+const Color _kTextMuted = Color(0xFF8E929B);
 
 class AuthScreen extends ConsumerStatefulWidget {
   final AuthMode initialMode;
@@ -26,13 +34,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _loginPasswordController = TextEditingController();
   bool _showLoginPassword = false;
 
-  // Register controllers
+  // Register controllers (3 fields: name, email, password)
   final _registerNameController = TextEditingController();
   final _registerEmailController = TextEditingController();
   final _registerPasswordController = TextEditingController();
-  final _registerPhoneController = TextEditingController();
-  final _registerAddressController = TextEditingController();
   bool _showRegisterPassword = false;
+  bool _agreeToTerms = true;
 
   // Verify controllers (6 digits)
   final List<TextEditingController> _otpControllers =
@@ -54,12 +61,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     _registerNameController.dispose();
     _registerEmailController.dispose();
     _registerPasswordController.dispose();
-    _registerPhoneController.dispose();
-    _registerAddressController.dispose();
-    for (var c in _otpControllers) {
+    for (final c in _otpControllers) {
       c.dispose();
     }
-    for (var f in _otpFocusNodes) {
+    for (final f in _otpFocusNodes) {
       f.dispose();
     }
     super.dispose();
@@ -113,11 +118,19 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _handleRegister() async {
+    if (!_agreeToTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('សូមយល់ព្រមតាមលក្ខខណ្ឌប្រើប្រាស់ជាមុនសិន'),
+          backgroundColor: _kAuthOrange,
+        ),
+      );
+      return;
+    }
+
     final name = _registerNameController.text.trim();
     final email = _registerEmailController.text.trim();
     final password = _registerPasswordController.text.trim();
-    final phone = _registerPhoneController.text.trim();
-    final address = _registerAddressController.text.trim();
 
     if (name.isEmpty || email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -135,8 +148,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           name: name,
           email: email,
           password: password,
-          phone: phone,
-          address: address,
         );
 
     if (mounted && success) {
@@ -190,286 +201,138 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
+  void _showForgotPasswordDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('ភ្លេចពាក្យសម្ងាត់?', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text(
+          'សូមទាក់ទងផ្នែកបម្រើអតិថិជនតាមរយៈ Telegram: @phum_yeung_support ឬទូរស័ព្ទ 012 345 678 ដើម្បីកំណត់ពាក្យសម្ងាត់ឡើងវិញ។',
+          style: TextStyle(fontSize: 13, height: 1.5),
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _kAuthOrange),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('យល់ព្រម'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTermsDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('លក្ខខណ្ឌប្រើប្រាស់', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text(
+          'ដោយការចុះឈ្មោះគណនី អ្នកយល់ព្រមផ្តល់ព័ត៌មានត្រឹមត្រូវសម្រាប់ការដឹកជញ្ជូនម្ហូបអាហារ និងការទំនាក់ទំនងពីភោជនីយដ្ឋាន ភូមិយើង។',
+          style: TextStyle(fontSize: 13, height: 1.5),
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _kAuthOrange),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('យល់ព្រម'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(customerAuthProvider);
+    final isLogin = _mode == AuthMode.login;
+    final headerHeight = isLogin ? 320.0 : 240.0;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppTheme.textDark),
-          onPressed: () {
-            if (_mode == AuthMode.verify) {
-              setState(() {
-                _mode = AuthMode.login;
-              });
-            } else if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/profile');
-            }
-          },
-        ),
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: AppTheme.secondaryColor, width: 1.5),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF9F9FB),
+        body: SingleChildScrollView(
+          child: Stack(
+            children: [
+              // 1. Top Orange-Tinted Culinary Backdrop matching reference
+              _AuthHeroBackdrop(
+                height: headerHeight,
+                mode: _mode,
+                unverifiedEmail:
+                    authState.unverifiedEmail ?? _registerEmailController.text,
+                onBack: () {
+                  if (_mode == AuthMode.verify) {
+                    setState(() => _mode = AuthMode.login);
+                  } else if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go('/profile');
+                  }
+                },
               ),
-              child: ClipOval(
-                child: Image.asset(
-                  'assets/images/phum_yeung_logo.jpg',
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    color: AppTheme.primaryColor,
-                    child: const Icon(Icons.restaurant, color: Colors.white, size: 16),
+
+              // 2. Overlapping White Rounded Card
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  isLogin ? 250 : 180,
+                  18,
+                  28,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(28),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.07),
+                            blurRadius: 22,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Alert Banners
+                            if (authState.errorMessage != null)
+                              _buildAlertBanner(authState.errorMessage!, isError: true),
+                            if (authState.successMessage != null)
+                              _buildAlertBanner(authState.successMessage!, isError: false),
+
+                            // Dev Code Auto-Fill Card
+                            if (_mode == AuthMode.verify && authState.devCode != null)
+                              _buildDevCodeCard(authState.devCode!),
+
+                            // Active Form Body
+                            if (_mode == AuthMode.login)
+                              _buildLoginForm(authState)
+                            else if (_mode == AuthMode.register)
+                              _buildRegisterForm(authState)
+                            else
+                              _buildVerifyForm(authState),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'ភោជនីយដ្ឋាន ភូមិយើង',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryColor,
-              ),
-            ),
-          ],
-        ),
-        centerTitle: true,
-      ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppTheme.borderColor),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Header Title & Subtitle
-                      _buildHeaderTitle(authState),
-
-                      const SizedBox(height: 18),
-
-                      // Mode Segmented Pill Switcher (Login / Register)
-                      if (_mode != AuthMode.verify) _buildSegmentedPills(),
-
-                      const SizedBox(height: 16),
-
-                      // Status Alert Banners
-                      if (authState.errorMessage != null)
-                        _buildAlertBanner(
-                          authState.errorMessage!,
-                          isError: true,
-                        ),
-                      if (authState.successMessage != null)
-                        _buildAlertBanner(
-                          authState.successMessage!,
-                          isError: false,
-                        ),
-
-                      // Dev Code Auto-Fill Card (Matching Web Dev Mode Hint)
-                      if (_mode == AuthMode.verify && authState.devCode != null)
-                        _buildDevCodeCard(authState.devCode!),
-
-                      const SizedBox(height: 8),
-
-                      // Form Body (Login, Register, or Verify)
-                      if (_mode == AuthMode.login)
-                        _buildLoginForm(authState)
-                      else if (_mode == AuthMode.register)
-                        _buildRegisterForm(authState)
-                      else if (_mode == AuthMode.verify)
-                        _buildVerifyForm(authState),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+            ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildHeaderTitle(CustomerAuthState state) {
-    String title = '';
-    String subtitle = '';
-
-    switch (_mode) {
-      case AuthMode.login:
-        title = 'ចូលគណនី';
-        subtitle = 'សូមបញ្ចូលអ៊ីមែល និងពាក្យសម្ងាត់របស់អ្នកដើម្បីចូលប្រើប្រាស់';
-        break;
-      case AuthMode.register:
-        title = 'ចុះឈ្មោះគណនីថ្មី';
-        subtitle = 'បង្កើតគណនីជាមួយយើងដើម្បីទទួលបានការផ្ដល់ជូនពិសេស';
-        break;
-      case AuthMode.verify:
-        final email = state.unverifiedEmail ?? _registerEmailController.text;
-        title = 'ផ្ទៀងផ្ទាត់លេខកូដ';
-        subtitle = 'សូមបញ្ចូលលេខកូដសម្ងាត់ ៦ ខ្ទង់ដែលបានផ្ញើទៅកាន់ $email';
-        break;
-    }
-
-    return Column(
-      children: [
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: AppTheme.textDark,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          subtitle,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 12.5,
-            color: AppTheme.textMuted,
-            height: 1.4,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSegmentedPills() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: () => _switchMode(AuthMode.login),
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: _mode == AuthMode.login
-                      ? AppTheme.primaryColor
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: _mode == AuthMode.login
-                      ? [
-                          BoxShadow(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.25),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.vpn_key_outlined,
-                      size: 16,
-                      color: _mode == AuthMode.login
-                          ? Colors.white
-                          : AppTheme.textMuted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'ចូលគណនី',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: _mode == AuthMode.login
-                            ? Colors.white
-                            : AppTheme.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: InkWell(
-              onTap: () => _switchMode(AuthMode.register),
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: _mode == AuthMode.register
-                      ? AppTheme.primaryColor
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: _mode == AuthMode.register
-                      ? [
-                          BoxShadow(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.25),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.person_outline,
-                      size: 16,
-                      color: _mode == AuthMode.register
-                          ? Colors.white
-                          : AppTheme.textMuted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'ចុះឈ្មោះ',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: _mode == AuthMode.register
-                            ? Colors.white
-                            : AppTheme.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -519,7 +382,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       child: Column(
         children: [
           const Text(
-            '⚠️ ការផ្ញើសំបុត្រពិតប្រាកដ',
+            '⚠️ លេខកូដផ្ទៀងផ្ទាត់សាកល្បង',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
@@ -535,7 +398,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryColor,
+                  color: _kAuthOrange,
                   letterSpacing: 1.2,
                 ),
               ),
@@ -548,7 +411,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     '(បំពេញស្វ័យប្រវត្តិ)',
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppTheme.primaryColor,
+                      color: _kAuthOrange,
                       decoration: TextDecoration.underline,
                       fontWeight: FontWeight.w600,
                     ),
@@ -562,30 +425,28 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
-  // 1. Login Form
+  // 1. Login Form matching Reference Image 2
   Widget _buildLoginForm(CustomerAuthState authState) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildTextField(
+        _buildCleanField(
           controller: _loginEmailController,
           label: 'អ៊ីមែល',
           hintText: 'example@gmail.com',
-          icon: Icons.email_outlined,
           keyboardType: TextInputType.emailAddress,
         ),
-        const SizedBox(height: 14),
-        _buildTextField(
+        const SizedBox(height: 16),
+        _buildCleanField(
           controller: _loginPasswordController,
           label: 'ពាក្យសម្ងាត់',
-          hintText: '••••••••',
-          icon: Icons.lock_outline,
+          hintText: '••••••••••••',
           obscureText: !_showLoginPassword,
           suffixIcon: IconButton(
             icon: Icon(
-              _showLoginPassword ? Icons.visibility_off : Icons.visibility,
+              _showLoginPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
               size: 20,
-              color: AppTheme.textMuted,
+              color: _kTextDark,
             ),
             onPressed: () {
               setState(() {
@@ -594,43 +455,47 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             },
           ),
         ),
-        const SizedBox(height: 22),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryColor,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            elevation: 2,
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerRight,
+          child: GestureDetector(
+            onTap: _showForgotPasswordDialog,
+            child: const Text(
+              'ភ្លេចពាក្យសម្ងាត់?',
+              style: TextStyle(
+                color: _kAuthOrange,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                decoration: TextDecoration.underline,
+                decorationColor: _kAuthOrange,
+              ),
+            ),
           ),
-          onPressed: authState.isLoading ? null : _handleLogin,
-          child: authState.isLoading
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                )
-              : const Text(
-                  'ចូលប្រើប្រាស់',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
-                ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 22),
+        _PrimaryPillButton(
+          label: 'ចូលគណនី',
+          isLoading: authState.isLoading,
+          onPressed: _handleLogin,
+        ),
+        const SizedBox(height: 20),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Text(
               'មិនទាន់មានគណនីមែនទេ? ',
-              style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
+              style: TextStyle(color: _kTextDark, fontSize: 12.5),
             ),
-            InkWell(
+            GestureDetector(
               onTap: () => _switchMode(AuthMode.register),
               child: const Text(
-                'ចុះឈ្មោះឥឡូវនេះ',
+                'ចុះឈ្មោះ',
                 style: TextStyle(
-                  color: AppTheme.primaryColor,
+                  color: _kAuthOrange,
                   fontWeight: FontWeight.bold,
                   fontSize: 12.5,
+                  decoration: TextDecoration.underline,
+                  decorationColor: _kAuthOrange,
                 ),
               ),
             ),
@@ -640,37 +505,36 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
-  // 2. Register Form
+  // 2. Register Form matching Reference Image 1
   Widget _buildRegisterForm(CustomerAuthState authState) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildTextField(
+        _buildCleanField(
           controller: _registerNameController,
           label: 'ឈ្មោះពេញ',
-          hintText: 'សុខ សាន',
-          icon: Icons.person_outline,
+          hintText: 'ឧ. សុខ សាន',
         ),
-        const SizedBox(height: 12),
-        _buildTextField(
+        const SizedBox(height: 14),
+        _buildCleanField(
           controller: _registerEmailController,
           label: 'អ៊ីមែល',
           hintText: 'example@gmail.com',
-          icon: Icons.email_outlined,
           keyboardType: TextInputType.emailAddress,
         ),
-        const SizedBox(height: 12),
-        _buildTextField(
+        const SizedBox(height: 14),
+        _buildCleanField(
           controller: _registerPasswordController,
           label: 'ពាក្យសម្ងាត់',
-          hintText: 'យ៉ាងតិច ៦ តួអក្សរ',
-          icon: Icons.lock_outline,
+          hintText: '••••••••••••',
           obscureText: !_showRegisterPassword,
           suffixIcon: IconButton(
             icon: Icon(
-              _showRegisterPassword ? Icons.visibility_off : Icons.visibility,
+              _showRegisterPassword
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
               size: 20,
-              color: AppTheme.textMuted,
+              color: _kTextDark,
             ),
             onPressed: () {
               setState(() {
@@ -679,41 +543,56 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             },
           ),
         ),
-        const SizedBox(height: 12),
-        _buildTextField(
-          controller: _registerPhoneController,
-          label: 'លេខទូរស័ព្ទ',
-          hintText: '012 345 678',
-          icon: Icons.phone_outlined,
-          keyboardType: TextInputType.phone,
-        ),
-        const SizedBox(height: 12),
-        _buildTextField(
-          controller: _registerAddressController,
-          label: 'អាសយដ្ឋានដឹកជញ្ជូន',
-          hintText: 'ផ្ទះលេខ..., ផ្លូវ..., សង្កាត់..., រាជធានីភ្នំពេញ',
-          icon: Icons.location_on_outlined,
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            GestureDetector(
+              onTap: () => setState(() => _agreeToTerms = !_agreeToTerms),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: _agreeToTerms ? _kAuthOrange : Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: _agreeToTerms ? _kAuthOrange : const Color(0xFFD1D5DB),
+                    width: 1.5,
+                  ),
+                ),
+                child: _agreeToTerms
+                    ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'យល់ព្រមតាម ',
+              style: TextStyle(fontSize: 12.5, color: _kTextDark),
+            ),
+            Flexible(
+              child: GestureDetector(
+                onTap: _showTermsDialog,
+                child: const Text(
+                  'លក្ខខណ្ឌប្រើប្រាស់',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: _kAuthOrange,
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.underline,
+                    decorationColor: _kAuthOrange,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 20),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryColor,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            elevation: 2,
-          ),
-          onPressed: authState.isLoading ? null : _handleRegister,
-          child: authState.isLoading
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                )
-              : const Text(
-                  'ចុះឈ្មោះឥឡូវនេះ',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
-                ),
+        _PrimaryPillButton(
+          label: 'ចុះឈ្មោះ',
+          isLoading: authState.isLoading,
+          onPressed: _handleRegister,
         ),
         const SizedBox(height: 18),
         Row(
@@ -721,16 +600,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           children: [
             const Text(
               'មានគណនីរួចហើយ? ',
-              style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
+              style: TextStyle(color: _kTextDark, fontSize: 12.5),
             ),
-            InkWell(
+            GestureDetector(
               onTap: () => _switchMode(AuthMode.login),
               child: const Text(
-                'ចូលប្រើប្រាស់',
+                'ចូលគណនី',
                 style: TextStyle(
-                  color: AppTheme.primaryColor,
+                  color: _kAuthOrange,
                   fontWeight: FontWeight.bold,
                   fontSize: 12.5,
+                  decoration: TextDecoration.underline,
+                  decorationColor: _kAuthOrange,
                 ),
               ),
             ),
@@ -760,18 +641,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryColor,
+                  color: _kAuthOrange,
                 ),
                 decoration: InputDecoration(
                   counterText: '',
+                  filled: true,
+                  fillColor: _kFieldFill,
                   contentPadding: EdgeInsets.zero,
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppTheme.primaryColor, width: 2),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: _kAuthOrange, width: 1.8),
                   ),
                 ),
                 onChanged: (value) {
@@ -786,25 +669,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           }),
         ),
         const SizedBox(height: 22),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryColor,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            elevation: 2,
-          ),
-          onPressed: authState.isLoading ? null : _handleVerify,
-          child: authState.isLoading
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                )
-              : const Text(
-                  'ផ្ទៀងផ្ទាត់',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
-                ),
+        _PrimaryPillButton(
+          label: 'ផ្ទៀងផ្ទាត់',
+          isLoading: authState.isLoading,
+          onPressed: _handleVerify,
         ),
         const SizedBox(height: 16),
         Row(
@@ -812,7 +680,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           children: [
             const Text(
               'មិនទាន់ទទួលបានលេខកូដ? ',
-              style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
+              style: TextStyle(color: _kTextMuted, fontSize: 12.5),
             ),
             InkWell(
               onTap: () {
@@ -824,21 +692,23 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               child: const Text(
                 'ផ្ញើឡើងវិញ',
                 style: TextStyle(
-                  color: AppTheme.secondaryColor,
+                  color: _kAuthOrange,
                   fontWeight: FontWeight.bold,
                   fontSize: 12.5,
+                  decoration: TextDecoration.underline,
+                  decorationColor: _kAuthOrange,
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Center(
           child: TextButton(
             onPressed: () => _switchMode(AuthMode.login),
             child: const Text(
               '← ត្រឡប់ទៅចូលគណនី',
-              style: TextStyle(color: AppTheme.textMuted, fontSize: 12.5),
+              style: TextStyle(color: _kTextMuted, fontSize: 12.5),
             ),
           ),
         ),
@@ -846,11 +716,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
-  Widget _buildTextField({
+  Widget _buildCleanField({
     required TextEditingController controller,
     required String label,
     required String hintText,
-    required IconData icon,
     bool obscureText = false,
     Widget? suffixIcon,
     TextInputType keyboardType = TextInputType.text,
@@ -861,36 +730,206 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         Text(
           label,
           style: const TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: Color(0xFF334155),
+            color: _kTextDark,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 7),
         TextFormField(
           controller: controller,
           obscureText: obscureText,
           keyboardType: keyboardType,
-          style: const TextStyle(fontSize: 13.5),
+          style: const TextStyle(fontSize: 13.5, color: _kTextDark),
           decoration: InputDecoration(
             hintText: hintText,
-            hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
-            prefixIcon: Icon(icon, size: 18, color: const Color(0xFF64748B)),
+            hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 13),
             suffixIcon: suffixIcon,
             filled: true,
-            fillColor: const Color(0xFFF8FAFC),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            fillColor: _kFieldFill,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.5),
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: _kAuthOrange, width: 1.4),
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AuthHeroBackdrop extends StatelessWidget {
+  final double height;
+  final AuthMode mode;
+  final String unverifiedEmail;
+  final VoidCallback onBack;
+
+  const _AuthHeroBackdrop({
+    required this.height,
+    required this.mode,
+    required this.unverifiedEmail,
+    required this.onBack,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isLogin = mode == AuthMode.login;
+    final title = isLogin
+        ? 'សូមស្វាគមន៍ត្រឡប់មកវិញ!'
+        : mode == AuthMode.register
+            ? 'បង្កើតគណនីថ្មី'
+            : 'ផ្ទៀងផ្ទាត់លេខកូដ';
+    final subtitle = isLogin
+        ? 'សូមបញ្ចូលអ៊ីមែល និងពាក្យសម្ងាត់ដើម្បីចូលគណនី'
+        : mode == AuthMode.register
+            ? 'សូមបំពេញព័ត៌មានខាងក្រោមដើម្បីបង្កើតគណនី'
+            : 'សូមបញ្ចូលលេខកូដ ៦ ខ្ទង់ដែលបានផ្ញើទៅកាន់ $unverifiedEmail';
+
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Culinary background photo with warm orange gradient overlay
+          CachedNetworkImage(
+            imageUrl:
+                'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=75',
+            fit: BoxFit.cover,
+            errorWidget: (_, _, _) => Container(color: _kAuthOrangeDeep),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  _kAuthOrange.withValues(alpha: 0.84),
+                  _kAuthOrangeDeep.withValues(alpha: 0.90),
+                ],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+            ),
+          ),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AppBackButton(onPressed: onBack),
+                  ),
+                  if (isLogin) ...[
+                    Container(
+                      width: 66,
+                      height: 66,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.16),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: ClipOval(
+                        child: Image.asset(
+                          'assets/images/phum_yeung_logo.jpg',
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.restaurant_rounded,
+                            color: _kAuthOrange,
+                            size: 32,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ] else
+                    const SizedBox(height: 4),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      subtitle,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 12.5,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrimaryPillButton extends StatelessWidget {
+  final String label;
+  final bool isLoading;
+  final VoidCallback onPressed;
+
+  const _PrimaryPillButton({
+    required this.label,
+    required this.isLoading,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 52,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _kAuthOrange,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(30),
+          ),
+        ),
+        onPressed: isLoading ? null : onPressed,
+        child: isLoading
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+              )
+            : Text(
+                label,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+      ),
     );
   }
 }

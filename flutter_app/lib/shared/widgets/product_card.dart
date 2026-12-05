@@ -45,15 +45,15 @@ class ProductCard extends ConsumerWidget {
 
     return InkWell(
       onTap: onTap ?? () => context.push('/product/${product.id}'),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.borderColor),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
+              color: Colors.black.withValues(alpha: 0.03),
               blurRadius: 10,
               offset: const Offset(0, 3),
             ),
@@ -67,7 +67,7 @@ class ProductCard extends ConsumerWidget {
               child: Stack(
                 children: [
                   ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
                     child: CachedNetworkImage(
                       imageUrl: product.primaryImage,
                       fit: BoxFit.cover,
@@ -145,7 +145,7 @@ class ProductCard extends ConsumerWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.6),
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
                         ),
                         child: const Center(
                           child: Text(
@@ -172,7 +172,7 @@ class ProductCard extends ConsumerWidget {
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
-                      color: Color(0xFF1E293B),
+                      color: AppTheme.textDark,
                     ),
                   ),
                   if (product.displaySubtitle.isNotEmpty) ...[
@@ -183,7 +183,7 @@ class ProductCard extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 11,
-                        color: Color(0xFF64748B),
+                        color: AppTheme.textMuted,
                         fontWeight: FontWeight.w400,
                       ),
                     ),
@@ -210,7 +210,7 @@ class ProductCard extends ConsumerWidget {
                             money.format(targetCurrency: Currency.khr),
                             style: const TextStyle(
                               fontSize: 11,
-                              color: Color(0xFF94A3B8),
+                              color: AppTheme.textMuted,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -219,7 +219,9 @@ class ProductCard extends ConsumerWidget {
 
                       // Add to Cart Button (+)
                       Material(
-                        color: AppTheme.primaryColor,
+                        color: product.isOutOfStock
+                            ? Colors.grey.shade300
+                            : AppTheme.primaryColor,
                         borderRadius: BorderRadius.circular(10),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(10),
