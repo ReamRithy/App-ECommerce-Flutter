@@ -53,6 +53,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    for (int i = 0; i < 6; i++) {
+      _otpFocusNodes[i].onKeyEvent = (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.backspace &&
+            _otpControllers[i].text.isEmpty &&
+            i > 0) {
+          _otpControllers[i - 1].clear();
+          _otpFocusNodes[i - 1].requestFocus();
+          setState(() {});
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      };
+    }
   }
 
   @override
@@ -173,13 +187,82 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   void _fillDevCode(String code) {
-    final digits = code.split('');
-    for (int i = 0; i < 6 && i < digits.length; i++) {
-      _otpControllers[i].text = digits[i];
+    final digits = code.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return;
+    final len = digits.length.clamp(0, 6);
+    for (int i = 0; i < 6; i++) {
+      _otpControllers[i].text = i < len ? digits[i] : '';
     }
-    if (_otpFocusNodes[5].canRequestFocus) {
-      _otpFocusNodes[5].requestFocus();
+    final focusIdx = (len < 6 ? len : 5);
+    if (_otpFocusNodes[focusIdx].canRequestFocus) {
+      _otpFocusNodes[focusIdx].requestFocus();
     }
+    setState(() {});
+  }
+
+  void _handleOtpChanged(int index, String rawValue) {
+    final digits = rawValue.replaceAll(RegExp(r'\D'), '');
+
+    if (digits.isEmpty) {
+      _otpControllers[index].clear();
+      if (index > 0) {
+        _otpFocusNodes[index - 1].requestFocus();
+      }
+      setState(() {});
+      return;
+    }
+
+    if (digits.length > 1) {
+      // Support pasting full 6-digit OTP into any box (even if box already had 1 digit)
+      final pasted = digits.length > 6 ? digits.substring(digits.length - 6) : digits;
+      final startIdx = pasted.length >= 6 ? 0 : index;
+      int lastFilled = startIdx;
+      for (int offset = 0;
+          offset < pasted.length && (startIdx + offset) < 6;
+          offset++) {
+        final targetIdx = startIdx + offset;
+        _otpControllers[targetIdx].value = TextEditingValue(
+          text: pasted[offset],
+          selection: const TextSelection.collapsed(offset: 1),
+        );
+        lastFilled = targetIdx;
+      }
+      final nextIdx = lastFilled < 5 ? lastFilled + 1 : 5;
+      _otpFocusNodes[nextIdx].requestFocus();
+      setState(() {});
+      return;
+    }
+
+    // Single digit typed cleanly
+    _otpControllers[index].value = TextEditingValue(
+      text: digits,
+      selection: const TextSelection.collapsed(offset: 1),
+    );
+    if (index < 5) {
+      _otpFocusNodes[index + 1].requestFocus();
+    } else {
+      _otpFocusNodes[index].unfocus();
+    }
+    setState(() {});
+  }
+
+  Future<void> _pasteOtpFromClipboard() async {
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    final digits = (clip?.text ?? '').replaceAll(RegExp(r'\D'), '');
+    if (!mounted) return;
+    if (digits.length < 6) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('មិនទាន់មានលេខកូដ ៦ ខ្ទង់ក្នុង Clipboard ទេ'),
+          backgroundColor: _kAuthOrange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    _fillDevCode(digits.substring(0, 6));
+    HapticFeedback.selectionClick();
   }
 
   void _showForgotPasswordDialog() {
@@ -588,54 +671,145 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
-  // 3. Verify OTP Form (6 Digits)
+  // 3. Verify OTP Form (Clean 6-Digit Boxes + Full Paste Support)
   Widget _buildVerifyForm(CustomerAuthState authState) {
+    final targetEmail =
+        authState.unverifiedEmail ?? _registerEmailController.text.trim();
+    final filledCount = _otpControllers.where((c) => c.text.isNotEmpty).length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: List.generate(6, (index) {
-            return SizedBox(
-              width: 44,
-              height: 52,
-              child: TextField(
-                controller: _otpControllers[index],
-                focusNode: _otpFocusNodes[index],
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.number,
-                maxLength: 1,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8F9FB),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFECEEF2)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFFF1EB),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.mark_email_read_outlined,
+                  size: 18,
                   color: _kAuthOrange,
                 ),
-                decoration: InputDecoration(
-                  counterText: '',
-                  filled: true,
-                  fillColor: _kFieldFill,
-                  contentPadding: EdgeInsets.zero,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: _kAuthOrange, width: 1.8),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'បញ្ចូល ឬបិទភ្ជាប់លេខកូដ ៦ ខ្ទង់',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: _kTextDark,
+                      ),
+                    ),
+                    if (targetEmail.isNotEmpty)
+                      Text(
+                        targetEmail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: _kTextMuted,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Text(
+                '$filledCount/6',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: filledCount == 6 ? const Color(0xFF16A34A) : _kTextMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Row(
+          children: List.generate(6, (index) {
+            final isFilled = _otpControllers[index].text.isNotEmpty;
+            return Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(right: index < 5 ? 8 : 0),
+                child: SizedBox(
+                  height: 54,
+                  child: TextField(
+                    controller: _otpControllers[index],
+                    focusNode: _otpFocusNodes[index],
+                    textAlign: TextAlign.center,
+                    keyboardType: TextInputType.number,
+                    autofillHints: index == 0 ? const [AutofillHints.oneTimeCode] : null,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: const TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                      color: _kAuthOrange,
+                    ),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: isFilled
+                          ? const Color(0xFFFFF6F2)
+                          : const Color(0xFFF5F6F8),
+                      contentPadding: EdgeInsets.zero,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(
+                          color: isFilled
+                              ? _kAuthOrange.withValues(alpha: 0.45)
+                              : const Color(0xFFE5E7EB),
+                          width: 1.2,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide:
+                            const BorderSide(color: _kAuthOrange, width: 1.8),
+                      ),
+                    ),
+                    onChanged: (value) => _handleOtpChanged(index, value),
                   ),
                 ),
-                onChanged: (value) {
-                  if (value.isNotEmpty && index < 5) {
-                    _otpFocusNodes[index + 1].requestFocus();
-                  } else if (value.isEmpty && index > 0) {
-                    _otpFocusNodes[index - 1].requestFocus();
-                  }
-                },
               ),
             );
           }),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.center,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kAuthOrange,
+              backgroundColor: const Color(0xFFFFF7F3),
+              side: BorderSide(color: _kAuthOrange.withValues(alpha: 0.3)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            onPressed: _pasteOtpFromClipboard,
+            icon: const Icon(Icons.content_paste_rounded, size: 15),
+            label: const Text(
+              'បិទភ្ជាប់លេខកូដទាំងអស់ (Paste)',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
         _PrimaryPillButton(
           label: 'ផ្ទៀងផ្ទាត់',
           isLoading: authState.isLoading,
@@ -651,25 +825,30 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             ),
             InkWell(
               onTap: () {
-                final email = authState.unverifiedEmail ?? _registerEmailController.text;
+                final email =
+                    authState.unverifiedEmail ?? _registerEmailController.text;
                 if (email.isNotEmpty) {
                   ref.read(customerAuthProvider.notifier).resendCode(email);
                 }
               },
-              child: const Text(
-                'ផ្ញើឡើងវិញ',
-                style: TextStyle(
-                  color: _kAuthOrange,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12.5,
-                  decoration: TextDecoration.underline,
-                  decorationColor: _kAuthOrange,
+              borderRadius: BorderRadius.circular(6),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Text(
+                  'ផ្ញើឡើងវិញ',
+                  style: TextStyle(
+                    color: _kAuthOrange,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                    decoration: TextDecoration.underline,
+                    decorationColor: _kAuthOrange,
+                  ),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Center(
           child: TextButton(
             onPressed: () => _switchMode(AuthMode.login),

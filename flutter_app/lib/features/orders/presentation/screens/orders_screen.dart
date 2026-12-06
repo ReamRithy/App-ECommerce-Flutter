@@ -30,6 +30,16 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   final ValueNotifier<bool> _isSearchingNotifier = ValueNotifier<bool>(false);
 
   @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) {
+        ref.read(ordersProvider.notifier).refreshOrders();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     _isSearchingNotifier.dispose();

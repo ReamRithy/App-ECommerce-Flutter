@@ -11,19 +11,27 @@ class AuthInterceptor extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final token = await _storageService.getAuthToken();
-    if (token != null && token.isNotEmpty) {
-      options.headers['Authorization'] = 'Bearer $token';
+    try {
+      final token = await _storageService.getAuthToken();
+      if (token != null && token.isNotEmpty) {
+        options.headers['Authorization'] = 'Bearer $token';
+      }
+    } catch (_) {
+      // Never block outgoing requests if storage fails
     }
     return handler.next(options);
   }
 
   @override
-  void onError(DioException err, ErrorInterceptorHandler handler) {
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
     final hasAuthHeader = err.requestOptions.headers['Authorization'] != null;
     if (err.response?.statusCode == 401 && hasAuthHeader) {
-      // Only clear stored credentials when an authenticated token was rejected
-      _storageService.clearAuth();
+      // Clear stored credentials and notify auth state when token is rejected
+      await _storageService.clearAuth();
+      _storageService.notifySessionExpired();
     }
     return handler.next(err);
   }

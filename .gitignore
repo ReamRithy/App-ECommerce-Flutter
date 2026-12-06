@@ -11,6 +11,8 @@ yarn-error.log*
 backend/.env
 backend/.env.local
 backend/.env.*.local
+backend/serviceAccountKey.json
+**/*firebase-adminsdk*.json
 
 # Flutter & Dart
 **/.dart_tool/

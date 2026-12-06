@@ -11,6 +11,7 @@ import 'package:flutter_app/features/catalog/domain/entities/product.dart';
 import 'package:flutter_app/features/catalog/presentation/providers/catalog_provider.dart';
 import 'package:flutter_app/features/wishlist/presentation/providers/wishlist_provider.dart';
 import 'package:flutter_app/shared/models/money.dart';
+import 'package:flutter_app/shared/widgets/profile_avatar_image.dart';
 
 const Color _kAccentOrange = Color(0xFFF95620);
 const Color _kAccentOrangeDark = Color(0xFFE04312);
@@ -119,15 +120,19 @@ class _HomeLocationHeaderSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final userSummary = ref.watch(
-      customerAuthProvider.select((s) => (s.user?.name, s.user?.address)),
+      customerAuthProvider.select(
+        (s) => (s.user?.name, s.user?.address, s.user?.avatar ?? ''),
+      ),
     );
     final userName = userSummary.$1;
     final userAddr = userSummary.$2;
+    final userAvatar = userSummary.$3;
     final locationText =
         (userAddr != null && userAddr.isNotEmpty) ? userAddr : 'ភ្នំពេញ, កម្ពុជា';
 
     return _TopLocationHeader(
       userName: userName,
+      userAvatar: userAvatar,
       locationText: locationText,
       onProfileTap: () => context.go('/profile'),
       onLocationTap: () {
@@ -341,6 +346,7 @@ class _AllDishesSliverSection extends ConsumerWidget {
 
 class _TopLocationHeader extends StatelessWidget {
   final String? userName;
+  final String userAvatar;
   final String locationText;
   final VoidCallback onProfileTap;
   final VoidCallback onLocationTap;
@@ -348,6 +354,7 @@ class _TopLocationHeader extends StatelessWidget {
 
   const _TopLocationHeader({
     required this.userName,
+    required this.userAvatar,
     required this.locationText,
     required this.onProfileTap,
     required this.onLocationTap,
@@ -377,27 +384,30 @@ class _TopLocationHeader extends StatelessWidget {
               ],
             ),
             child: ClipOval(
-              child: userName != null && userName!.isNotEmpty
-                  ? Container(
-                      color: _kAccentOrange,
-                      alignment: Alignment.center,
-                      child: Text(
-                        userName![0].toUpperCase(),
-                        style: const TextStyle(
+              child: ProfileAvatarImage(
+                avatar: userAvatar,
+                size: 44,
+                fallback: userName != null && userName!.isNotEmpty
+                    ? Container(
+                        color: _kAccentOrange,
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.person_rounded,
                           color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                          size: 22,
+                        ),
+                      )
+                    : Image.asset(
+                        'assets/images/phum_yeung_logo.jpg',
+                        fit: BoxFit.cover,
+                        cacheWidth: 132,
+                        cacheHeight: 132,
+                        errorBuilder: (_, _, _) => Container(
+                          color: _kAccentOrange,
+                          child: const Icon(Icons.person, color: Colors.white),
                         ),
                       ),
-                    )
-                  : Image.asset(
-                      'assets/images/phum_yeung_logo.jpg',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        color: _kAccentOrange,
-                        child: const Icon(Icons.person, color: Colors.white),
-                      ),
-                    ),
+              ),
             ),
           ),
         ),

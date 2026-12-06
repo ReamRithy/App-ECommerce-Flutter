@@ -12,7 +12,6 @@ class ProductDto {
   final int stock;
   final List<String> images;
   final String categoryId;
-  final String spiceLevel;
   final bool isFeatured;
   final double rating;
   final int reviewCount;
@@ -29,7 +28,6 @@ class ProductDto {
     required this.stock,
     required this.images,
     required this.categoryId,
-    required this.spiceLevel,
     required this.isFeatured,
     required this.rating,
     required this.reviewCount,
@@ -69,7 +67,6 @@ class ProductDto {
       categoryId: json['category_id']?.toString() ??
           json['category']?.toString() ??
           '',
-      spiceLevel: json['spice_level']?.toString() ?? 'mild',
       isFeatured: json['featured'] == true ||
           json['is_featured'] == true ||
           json['isFeatured'] == true,
@@ -92,7 +89,6 @@ class ProductDto {
         'stock': stock,
         'images': images,
         'category_id': categoryId,
-        'spice_level': spiceLevel,
         'featured': isFeatured,
         'rating': rating,
         'review_count': reviewCount,
@@ -110,7 +106,6 @@ class ProductDto {
         stock: stock,
         images: images,
         categoryId: categoryId,
-        spiceLevel: spiceLevel,
         isFeatured: isFeatured,
         rating: rating,
         reviewCount: reviewCount,

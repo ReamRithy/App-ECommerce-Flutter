@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
 import 'package:flutter_app/features/auth/presentation/providers/customer_auth_provider.dart';
@@ -99,63 +100,82 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
         state.address.street.trim());
     final isPickup = draftOrder.deliveryType == 'pickup';
 
-    try {
-      final dio = ref.read(dioProvider);
-      final payload = {
-        'customer_id': customerAuth.user?.id,
-        'customerName': customerName,
-        'phone': phone,
-        'email': email,
-        'orderType': isPickup ? 'pickup' : 'delivery',
-        'deliveryDistrict': isPickup ? null : city,
-        'address': isPickup ? 'Central Kitchen Hub Pickup' : '$city, $street',
-        'notes': draftOrder.notes ?? state.address.note ?? '',
-        'paymentMethod': 'khqr',
-        'isPaid': true,
-        'items': draftOrder.items
-            .map((item) => {
-                  'dishId': item.productId,
-                  'name_km': item.name,
-                  'name_en': item.name,
-                  'price': item.price,
-                  'quantity': item.quantity,
-                  'image': item.image ?? '',
-                })
-            .toList(),
-        'subtotal': draftOrder.subtotal,
-        'deliveryFee': draftOrder.shippingFee,
-        'discount': draftOrder.discount,
-        'total': draftOrder.totalAmount,
-        if ((promoCode ?? state.promoCode) != null)
-          'promoCode': promoCode ?? state.promoCode,
-      };
+    final token = customerAuth.user?.token ?? '';
+    final payload = {
+      if (customerAuth.user?.id != null && customerAuth.user!.id.isNotEmpty)
+        'customer_id': customerAuth.user!.id,
+      'customerName': customerName,
+      'phone': phone,
+      'email': email,
+      'orderType': isPickup ? 'pickup' : 'delivery',
+      'deliveryDistrict': isPickup ? null : city,
+      'address': isPickup ? 'Central Kitchen Hub Pickup' : '$city, $street',
+      'notes': draftOrder.notes ?? state.address.note ?? '',
+      'paymentMethod': 'khqr',
+      'isPaid': true,
+      if (khqrString != null && khqrString.isNotEmpty) 'khqr_string': khqrString,
+      if (khqrMd5 != null && khqrMd5.isNotEmpty) 'khqr_md5': khqrMd5,
+      'items': draftOrder.items
+          .map((item) => {
+                'dishId': item.productId,
+                'name_km': item.name,
+                'name_en': item.name,
+                'price': item.price,
+                'quantity': item.quantity,
+                'image': item.image ?? '',
+              })
+          .toList(),
+      'subtotal': draftOrder.subtotal,
+      'deliveryFee': draftOrder.shippingFee,
+      'discount': draftOrder.discount,
+      'total': draftOrder.totalAmount,
+      if ((promoCode ?? state.promoCode) != null)
+        'promoCode': promoCode ?? state.promoCode,
+    };
 
-      final response = await dio.post(
-        '/orders',
-        data: payload,
-        options: Options(
-          connectTimeout: const Duration(seconds: 8),
-          receiveTimeout: const Duration(seconds: 12),
-        ),
-      );
+    final dio = ref.read(dioProvider);
+    final reqOptions = Options(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 12),
+      headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : null,
+    );
 
-      if ((response.statusCode == 201 || response.statusCode == 200) &&
-          response.data['data'] != null) {
-        final orderData = response.data['data'] as Map<String, dynamic>;
-        final createdOrder = OrderEntity.fromJson(orderData).copyWith(
-          paymentStatus: PaymentStatus.paid,
-          khqrString: khqrString,
-          khqrMd5: khqrMd5,
-          paidAt: DateTime.now(),
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final response = await dio.post(
+          '/orders',
+          data: payload,
+          options: reqOptions,
         );
 
-        ref.read(ordersProvider.notifier).addOrder(createdOrder);
-        ref.read(cartProvider.notifier).clearCart();
-        state = state.copyWith(isSubmitting: false);
-        return createdOrder;
+        if ((response.statusCode == 201 || response.statusCode == 200) &&
+            response.data is Map &&
+            response.data['data'] is Map) {
+          final orderData =
+              Map<String, dynamic>.from(response.data['data'] as Map);
+          final createdOrder = OrderEntity.fromJson(orderData).copyWith(
+            paymentStatus: PaymentStatus.paid,
+            khqrString: khqrString,
+            khqrMd5: khqrMd5,
+            paidAt: DateTime.now(),
+          );
+
+          ref.read(ordersProvider.notifier).addOrder(
+                createdOrder,
+                isSyncedToServer: true,
+              );
+          ref.read(cartProvider.notifier).clearCart();
+          state = state.copyWith(isSubmitting: false);
+          return createdOrder;
+        }
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('submitPaidOrder attempt ${attempt + 1} failed: $e');
+        }
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
       }
-    } catch (_) {
-      // Fallback below if network temporarily dropped right after Bakong payment
     }
 
     final fallbackPaid = draftOrder.copyWith(
@@ -165,7 +185,10 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
       khqrMd5: khqrMd5,
       paidAt: DateTime.now(),
     );
-    ref.read(ordersProvider.notifier).addOrder(fallbackPaid);
+    ref.read(ordersProvider.notifier).addOrder(
+          fallbackPaid,
+          isSyncedToServer: false,
+        );
     ref.read(cartProvider.notifier).clearCart();
     state = state.copyWith(isSubmitting: false);
     return fallbackPaid;

@@ -12,7 +12,6 @@ class Product {
   final int stock;
   final List<String> images;
   final String categoryId;
-  final String spiceLevel;
   final bool isFeatured;
   final double rating;
   final int reviewCount;
@@ -29,7 +28,6 @@ class Product {
     required this.stock,
     required this.images,
     required this.categoryId,
-    this.spiceLevel = 'mild',
     this.isFeatured = false,
     this.rating = 5.0,
     this.reviewCount = 0,
