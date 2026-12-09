@@ -4,6 +4,7 @@ class CustomerUser {
   final String email;
   final String phone;
   final String address;
+  final String avatar;
   final String role;
   final String token;
 
@@ -13,6 +14,7 @@ class CustomerUser {
     required this.email,
     this.phone = '',
     this.address = '',
+    this.avatar = '',
     this.role = 'customer',
     required this.token,
   });
@@ -24,6 +26,7 @@ class CustomerUser {
       email: json['email']?.toString() ?? '',
       phone: json['phone']?.toString() ?? '',
       address: json['address']?.toString() ?? '',
+      avatar: json['avatar']?.toString() ?? json['avatarUrl']?.toString() ?? '',
       role: json['role']?.toString() ?? 'customer',
       token: token ?? json['token']?.toString() ?? '',
     );
@@ -36,6 +39,7 @@ class CustomerUser {
       'email': email,
       'phone': phone,
       'address': address,
+      'avatar': avatar,
       'role': role,
       'token': token,
     };
@@ -47,6 +51,7 @@ class CustomerUser {
     String? email,
     String? phone,
     String? address,
+    String? avatar,
     String? role,
     String? token,
   }) {
@@ -56,6 +61,7 @@ class CustomerUser {
       email: email ?? this.email,
       phone: phone ?? this.phone,
       address: address ?? this.address,
+      avatar: avatar ?? this.avatar,
       role: role ?? this.role,
       token: token ?? this.token,
     );

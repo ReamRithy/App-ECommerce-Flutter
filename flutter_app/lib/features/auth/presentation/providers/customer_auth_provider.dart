@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../domain/entities/customer_user.dart';
@@ -48,25 +50,101 @@ class CustomerAuthState {
 }
 
 class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
+  StreamSubscription<void>? _sessionExpiredSub;
+
   @override
   CustomerAuthState build() {
+    final storage = ref.read(secureStorageServiceProvider);
+    _sessionExpiredSub?.cancel();
+    _sessionExpiredSub = storage.sessionExpiredStream.listen((_) {
+      handleSessionExpired();
+    });
+    ref.onDispose(() {
+      _sessionExpiredSub?.cancel();
+    });
     _loadSavedUser();
     return const CustomerAuthState();
+  }
+
+  Future<void> handleSessionExpired() async {
+    if (!state.isAuthenticated && state.user == null) return;
+    final storage = ref.read(secureStorageServiceProvider);
+    await storage.clearAuth();
+    state = const CustomerAuthState(
+      errorMessage: 'សម័យចូលប្រើបានផុតកំណត់ សូមចូលគណនីម្តងទៀត',
+    );
   }
 
   Future<void> _loadSavedUser() async {
     try {
       final storage = ref.read(secureStorageServiceProvider);
       final userJson = await storage.getCustomerUser();
-      if (userJson != null && userJson.isNotEmpty) {
-        final map = jsonDecode(userJson) as Map<String, dynamic>;
-        final user = CustomerUser.fromJson(map);
-        state = state.copyWith(
-          isAuthenticated: true,
-          user: user,
-        );
+      if (userJson == null || userJson.isEmpty) return;
+      final map = jsonDecode(userJson) as Map<String, dynamic>;
+      final user = CustomerUser.fromJson(map);
+      if (user.token.isEmpty || user.id.isEmpty) {
+        await storage.clearAuth();
+        return;
       }
-    } catch (_) {}
+
+      final storedToken = await storage.getAuthToken();
+      if (storedToken == null || storedToken.isEmpty) {
+        await storage.saveAuthToken(user.token);
+      }
+      await storage.saveUserId(user.id);
+
+      state = state.copyWith(
+        isAuthenticated: true,
+        user: user,
+      );
+
+      await _syncProfileFromServer(user);
+    } on FormatException catch (e) {
+      if (kDebugMode) debugPrint('Failed to parse saved customer user: $e');
+    } catch (e) {
+      if (kDebugMode) debugPrint('Failed to load saved customer user: $e');
+    }
+  }
+
+  Future<void> _syncProfileFromServer(CustomerUser currentUser) async {
+    try {
+      final dio = ref.read(dioProvider);
+      final response = await dio.get(
+        '/auth/customer/me',
+        options: Options(
+          headers: {'Authorization': 'Bearer ${currentUser.token}'},
+        ),
+      );
+      if (response.statusCode == 200 &&
+          response.data is Map &&
+          response.data['data'] is Map) {
+        final serverMap =
+            Map<String, dynamic>.from(response.data['data'] as Map);
+        final syncedUser =
+            CustomerUser.fromJson(serverMap, token: currentUser.token);
+        final storage = ref.read(secureStorageServiceProvider);
+        await storage.saveCustomerUser(jsonEncode(syncedUser.toJson()));
+        if (state.isAuthenticated && state.user?.id == syncedUser.id) {
+          state = state.copyWith(user: syncedUser);
+        }
+      }
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        await handleSessionExpired();
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Profile sync skipped: $e');
+    }
+  }
+
+  Future<void> _persistAuthenticatedUser(CustomerUser user) async {
+    final storage = ref.read(secureStorageServiceProvider);
+    final encodedUser = jsonEncode(user.toJson());
+    await Future.wait([
+      storage.saveAuthToken(user.token),
+      storage.saveUserId(user.id),
+      storage.saveCustomerUser(encodedUser),
+    ]);
   }
 
   void clearMessages() {
@@ -98,11 +176,7 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
       if (response.statusCode == 200 && data['success'] == true) {
         final userData = data['data'] as Map<String, dynamic>;
         final user = CustomerUser.fromJson(userData);
-
-        final storage = ref.read(secureStorageServiceProvider);
-        await storage.saveAuthToken(user.token);
-        await storage.saveUserId(user.id);
-        await storage.saveCustomerUser(jsonEncode(user.toJson()));
+        await _persistAuthenticatedUser(user);
 
         state = state.copyWith(
           isAuthenticated: true,
@@ -178,10 +252,12 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
 
       final data = response.data;
       if (response.statusCode == 200 || response.statusCode == 201) {
+        final returnedDevCode = data['devCode']?.toString();
         state = state.copyWith(
           isLoading: false,
           unverifiedEmail: email.trim(),
-          devCode: data['devCode']?.toString(),
+          devCode: returnedDevCode,
+          clearDevCode: returnedDevCode == null || returnedDevCode.isEmpty,
           successMessage: 'លេខកូដសម្ងាត់ ៦ ខ្ទង់ត្រូវបានផ្ញើទៅកាន់អ៊ីមែលរបស់អ្នក',
         );
         return true;
@@ -227,11 +303,7 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
       if (response.statusCode == 200 && data['success'] == true) {
         final userData = data['data'] as Map<String, dynamic>;
         final user = CustomerUser.fromJson(userData);
-
-        final storage = ref.read(secureStorageServiceProvider);
-        await storage.saveAuthToken(user.token);
-        await storage.saveUserId(user.id);
-        await storage.saveCustomerUser(jsonEncode(user.toJson()));
+        await _persistAuthenticatedUser(user);
 
         state = state.copyWith(
           isAuthenticated: true,
@@ -277,9 +349,11 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
       );
 
       final data = response.data;
+      final returnedDevCode = data['devCode']?.toString();
       state = state.copyWith(
         isLoading: false,
-        devCode: data['devCode']?.toString(),
+        devCode: returnedDevCode,
+        clearDevCode: returnedDevCode == null || returnedDevCode.isEmpty,
         successMessage: 'លេខកូដថ្មីត្រូវបានផ្ញើទៅកាន់អ៊ីមែលរបស់អ្នក',
       );
       return true;
@@ -306,37 +380,130 @@ class CustomerAuthNotifier extends Notifier<CustomerAuthState> {
     required String address,
   }) async {
     final currentUser = state.user;
-    if (currentUser == null) return false;
+    if (currentUser == null || currentUser.token.isEmpty) {
+      await handleSessionExpired();
+      return false;
+    }
 
     final cleanPhone = phone.trim();
     final cleanAddress = address.trim();
 
     try {
+      final storage = ref.read(secureStorageServiceProvider);
+      final storedToken = await storage.getAuthToken();
+      if (storedToken == null || storedToken.isEmpty) {
+        await storage.saveAuthToken(currentUser.token);
+      }
+
       final dio = ref.read(dioProvider);
-      await dio.put(
+      final response = await dio.put(
         '/auth/customer/profile',
         data: {
           'phone': cleanPhone,
           'address': cleanAddress,
         },
+        options: Options(
+          headers: {'Authorization': 'Bearer ${currentUser.token}'},
+        ),
       );
-    } catch (_) {
-      // Persist locally even if remote profile endpoint is not available
+
+      CustomerUser updatedUser = currentUser.copyWith(
+        phone: cleanPhone,
+        address: cleanAddress,
+      );
+      if (response.data is Map && response.data['data'] is Map) {
+        final serverMap =
+            Map<String, dynamic>.from(response.data['data'] as Map);
+        updatedUser =
+            CustomerUser.fromJson(serverMap, token: currentUser.token);
+      }
+
+      await storage.saveCustomerUser(jsonEncode(updatedUser.toJson()));
+
+      state = state.copyWith(
+        user: updatedUser,
+        clearMessages: true,
+        successMessage: 'បានរក្សាទុកលេខទូរស័ព្ទ និងអាសយដ្ឋានដោយជោគជ័យ!',
+      );
+      return true;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        await handleSessionExpired();
+        return false;
+      }
+      final msg = e.response?.data is Map
+          ? e.response?.data['message']?.toString()
+          : null;
+      state = state.copyWith(
+        errorMessage:
+            msg ?? 'មិនអាចរក្សាទុកព័ត៌មានទៅ Firebase បានទេ សូមពិនិត្យម៉ាស៊ីនបម្រើ',
+      );
+      return false;
+    } catch (e) {
+      if (kDebugMode) debugPrint('Failed to update contact info: $e');
+      state = state.copyWith(
+        errorMessage: 'មិនអាចរក្សាទុកព័ត៌មានបានទេ សូមព្យាយាមម្តងទៀត',
+      );
+      return false;
+    }
+  }
+
+  // 5b. Update Customer Profile Avatar (base64 data URI or URL persisted in Firestore)
+  Future<bool> updateAvatar(String avatarDataUri) async {
+    final currentUser = state.user;
+    if (currentUser == null || currentUser.token.isEmpty) {
+      await handleSessionExpired();
+      return false;
     }
 
-    final updatedUser = currentUser.copyWith(
-      phone: cleanPhone,
-      address: cleanAddress,
-    );
+    try {
+      final storage = ref.read(secureStorageServiceProvider);
+      final storedToken = await storage.getAuthToken();
+      if (storedToken == null || storedToken.isEmpty) {
+        await storage.saveAuthToken(currentUser.token);
+      }
 
-    final storage = ref.read(secureStorageServiceProvider);
-    await storage.saveCustomerUser(jsonEncode(updatedUser.toJson()));
+      final dio = ref.read(dioProvider);
+      final response = await dio.put(
+        '/auth/customer/profile',
+        data: {'avatar': avatarDataUri},
+        options: Options(
+          headers: {'Authorization': 'Bearer ${currentUser.token}'},
+        ),
+      );
 
-    state = state.copyWith(
-      user: updatedUser,
-      successMessage: 'បានរក្សាទុកលេខទូរស័ព្ទ និងអាសយដ្ឋានដោយជោគជ័យ!',
-    );
-    return true;
+      final resData = response.data;
+      final serverAvatar = (resData is Map && resData['data'] is Map)
+          ? resData['data']['avatar']?.toString() ?? avatarDataUri
+          : avatarDataUri;
+
+      final updatedUser = currentUser.copyWith(avatar: serverAvatar);
+      await storage.saveCustomerUser(jsonEncode(updatedUser.toJson()));
+
+      state = state.copyWith(
+        user: updatedUser,
+        clearMessages: true,
+      );
+      return true;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        await handleSessionExpired();
+        return false;
+      }
+      final msg = e.response?.data is Map
+          ? e.response?.data['message']?.toString()
+          : null;
+      state = state.copyWith(
+        errorMessage: msg ?? 'មិនអាចផ្ទុករូបភាពប្រវត្តិរូបបានទេ',
+      );
+      return false;
+    } catch (e) {
+      if (kDebugMode) debugPrint('Failed to update avatar: $e');
+      state = state.copyWith(
+        errorMessage: 'មិនអាចផ្ទុករូបភាពប្រវត្តិរូបបានទេ',
+      );
+      return false;
+    }
   }
 
   // 6. Customer Logout

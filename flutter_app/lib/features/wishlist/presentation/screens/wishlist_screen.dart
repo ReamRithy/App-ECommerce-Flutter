@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_app/core/theme/app_theme.dart';
@@ -196,6 +197,7 @@ class WishlistScreen extends ConsumerWidget {
                         onAddToCart: product.isOutOfStock
                             ? null
                             : () {
+                                HapticFeedback.lightImpact();
                                 ref.read(cartProvider.notifier).addToCart(product);
                                 ScaffoldMessenger.of(context).hideCurrentSnackBar();
                                 ScaffoldMessenger.of(context).showSnackBar(
@@ -208,7 +210,10 @@ class WishlistScreen extends ConsumerWidget {
                                   ),
                                 );
                               },
-                        onRemove: () => wishlistNotifier.removeFromWishlist(product.id),
+                        onRemove: () {
+                          HapticFeedback.selectionClick();
+                          wishlistNotifier.removeFromWishlist(product.id);
+                        },
                       );
                     },
                   ),
@@ -236,36 +241,38 @@ class _WishlistItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final money = Money(amount: product.price);
 
-    return InkWell(
-      onTap: onOpenDetail,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppTheme.borderColor),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: CachedNetworkImage(
-                    imageUrl: product.primaryImage,
-                    width: 86,
-                    height: 86,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 220,
-                    fadeInDuration: const Duration(milliseconds: 120),
+    return RepaintBoundary(
+      child: InkWell(
+        onTap: onOpenDetail,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.borderColor),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: CachedNetworkImage(
+                      imageUrl: product.primaryImage,
+                      width: 86,
+                      height: 86,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 220,
+                      memCacheHeight: 220,
+                      fadeInDuration: const Duration(milliseconds: 120),
                     placeholder: (_, _) => Container(
                       width: 86,
                       height: 86,
@@ -426,6 +433,7 @@ class _WishlistItemCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

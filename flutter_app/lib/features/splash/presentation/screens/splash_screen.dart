@@ -44,16 +44,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       if (!mounted) return;
       ref.read(customerAuthProvider);
       ref.read(categoriesProvider);
-      ref.read(featuredDishesProvider);
-      ref.read(productsProvider);
+      ref.read(allProductsProvider);
       ref.read(ordersProvider);
     });
 
-    _navigationTimer = Timer(const Duration(milliseconds: 1050), () {
+    _navigationTimer = Timer(const Duration(milliseconds: 700), () {
       if (mounted) {
         context.go('/');
       }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _animController.value = 1.0;
+    }
   }
 
   @override

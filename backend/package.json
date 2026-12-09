@@ -1,0 +1,25 @@
+{
+  "name": "phum-yeung-firebase-backend",
+  "version": "1.0.0",
+  "description": "100% Free-Tier Node.js Express + Firebase Cloud Firestore (Spark Plan) REST API for Phum Yeung Restaurant Flutter App",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/scripts/seed.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "bakong-khqr": "^1.0.20",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.0.2",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^6.9.16",
+    "qrcode": "^1.5.4"
+  }
+}

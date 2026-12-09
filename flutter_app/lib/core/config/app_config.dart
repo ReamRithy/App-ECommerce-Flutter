@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 enum Environment { dev, staging, prod }
 
 class AppConfig {
@@ -20,12 +22,33 @@ class AppConfig {
     _instance = config;
   }
 
-  /// Hosted Cloud Backend URL (connected to MongoDB Atlas & serving authentic images)
-  static const String cloudApiBaseUrl = 'https://e-restaurant-uk4w.onrender.com/api';
+  /// Optional build-time override:
+  /// `flutter run --dart-define=API_BASE_URL=https://your-service.onrender.com/api`
+  static const String _envApiBaseUrl =
+      String.fromEnvironment('API_BASE_URL', defaultValue: '');
 
-  /// Automatically picks the cloud base URL for all devices (Web, Emulator, Physical Android, iOS)
+  /// Set `--dart-define=USE_CLOUD_API=true` in dev to target `cloudApiBaseUrl` instead of local `backend/`.
+  static const bool _useCloudApi =
+      bool.fromEnvironment('USE_CLOUD_API', defaultValue: false);
+
+  /// Hosted Cloud Backend URL (update this once your new Firebase-backed `backend/` is deployed on Render/Koyeb)
+  static const String cloudApiBaseUrl =
+      'https://e-restaurant-uk4w.onrender.com/api';
+
+  /// Local Node.js + Firebase Firestore backend URL (`backend/`, port 5000).
+  /// Uses `10.0.2.2` on Android Emulator and `localhost` on Web, Windows, macOS, and iOS Simulator.
+  static String get localDevBaseUrl {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:5000/api';
+    }
+    return 'http://localhost:5000/api';
+  }
+
+  /// Picks `--dart-define=API_BASE_URL` if provided, otherwise uses local `backend/`
+  /// in dev (or `cloudApiBaseUrl` when `--dart-define=USE_CLOUD_API=true`).
   static String get defaultDevBaseUrl {
-    return cloudApiBaseUrl;
+    if (_envApiBaseUrl.isNotEmpty) return _envApiBaseUrl;
+    return _useCloudApi ? cloudApiBaseUrl : localDevBaseUrl;
   }
 
   static AppConfig get devConfig => AppConfig(
@@ -37,7 +60,7 @@ class AppConfig {
 
   static const AppConfig prodConfig = AppConfig(
     environment: Environment.prod,
-    apiBaseUrl: cloudApiBaseUrl,
+    apiBaseUrl: _envApiBaseUrl != '' ? _envApiBaseUrl : cloudApiBaseUrl,
     appName: 'ភោជនីយដ្ឋាន ភូមិយើង',
     enableLogging: false,
   );

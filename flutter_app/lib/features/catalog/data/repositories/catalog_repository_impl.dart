@@ -88,7 +88,6 @@ class CatalogRepositoryImpl implements CatalogRepository {
       stock: 45,
       images: ['/images/foods/cmt1krpbt00180aj7e18d2xp6.jpg'],
       categoryId: 'specials',
-      spiceLevel: 'mild',
       isFeatured: true,
       rating: 5.0,
       reviewCount: 35,
@@ -105,7 +104,6 @@ class CatalogRepositoryImpl implements CatalogRepository {
       stock: 30,
       images: ['/images/foods/cmst1x5c200060akgz6pjzvxr.jpg'],
       categoryId: 'specials',
-      spiceLevel: 'mild',
       isFeatured: true,
       rating: 5.0,
       reviewCount: 28,
@@ -122,7 +120,6 @@ class CatalogRepositoryImpl implements CatalogRepository {
       stock: 25,
       images: ['/images/foods/cmt1kjgux000409koqhepcykd.jpg'],
       categoryId: 'duck-goose',
-      spiceLevel: 'mild',
       isFeatured: true,
       rating: 4.8,
       reviewCount: 29,
@@ -139,7 +136,6 @@ class CatalogRepositoryImpl implements CatalogRepository {
       stock: 35,
       images: ['/images/foods/cmtuypwop00020agm2ef3d0yx.jpg'],
       categoryId: 'specials',
-      spiceLevel: 'hot',
       isFeatured: true,
       rating: 4.9,
       reviewCount: 42,
@@ -156,7 +152,6 @@ class CatalogRepositoryImpl implements CatalogRepository {
       stock: 20,
       images: ['/images/foods/clyd2ywom000c3m93rjfp38ql.jpg'],
       categoryId: 'eel-frog',
-      spiceLevel: 'hot',
       isFeatured: true,
       rating: 4.9,
       reviewCount: 64,
@@ -238,6 +233,24 @@ class CatalogRepositoryImpl implements CatalogRepository {
       search: search,
       featured: featured,
     );
+  }
+
+  @override
+  Product? getCachedProductById(String id) {
+    final direct = _cachedProductById[id];
+    if (direct != null) return direct;
+
+    final all = _cachedAllProducts;
+    if (all != null) {
+      for (final p in all) {
+        if (p.id == id) return p;
+      }
+    }
+
+    for (final p in _mockFallbackDishes) {
+      if (p.id == id) return p;
+    }
+    return null;
   }
 
   @override

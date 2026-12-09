@@ -10,6 +10,9 @@ abstract class CatalogRepository {
     bool? featured,
   });
 
+  /// Synchronous in-memory cache lookup so card taps render Frame 1 with zero loading flash.
+  Product? getCachedProductById(String id);
+
   Future<Product> getProductDetail(String id);
 
   Future<List<Category>> getCategories();

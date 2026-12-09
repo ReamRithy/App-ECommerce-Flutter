@@ -1,4 +1,6 @@
+import 'dart:isolate';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import '../../domain/entities/category.dart';
 import '../models/product_dto.dart';
 
@@ -31,8 +33,20 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
   ) async {
     final response = await dio.get(path, queryParameters: queryParams);
     final data = response.data;
-    final List list = data['data'] ?? [];
-    return list.map((json) => ProductDto.fromJson(json)).toList();
+    final List<dynamic> list = (data is Map ? data['data'] : null) as List<dynamic>? ?? [];
+    if (list.length >= 25) {
+      // Offload larger DTO mapping lists from the UI isolate to avoid startup frame drops.
+      return Isolate.run(
+        () => list
+            .whereType<Map<String, dynamic>>()
+            .map(ProductDto.fromJson)
+            .toList(),
+      );
+    }
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ProductDto.fromJson)
+        .toList();
   }
 
   @override
@@ -58,7 +72,9 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
     try {
       final list = await _getListFromEndpoint(primaryPath, queryParams);
       if (list.isNotEmpty) return list;
-    } catch (_) {}
+    } on DioException catch (e) {
+      if (kDebugMode) debugPrint('Primary products fetch failed ($primaryPath): ${e.message}');
+    }
 
     // Fallback (compatible with hosted Render cloud backend)
     try {
@@ -67,7 +83,8 @@ class CatalogRemoteDataSourceImpl implements CatalogRemoteDataSource {
         _preferDishesEndpoint = true;
       }
       return list;
-    } catch (_) {
+    } on DioException catch (e) {
+      if (kDebugMode) debugPrint('Fallback products fetch failed ($fallbackPath): ${e.message}');
       return [];
     }
   }
