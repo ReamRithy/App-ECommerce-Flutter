@@ -5,6 +5,7 @@ import { env } from '../src/config/env.js';
 import { catalogCache } from '../src/utils/cache.js';
 
 // Prevent unit/contract tests from sending real Gmail SMTP emails to mock addresses
+env.nodeEnv = 'test';
 env.smtpUser = '';
 env.smtpPass = '';
 
@@ -231,6 +232,19 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     assert.equal(meJson.data.id, customerId);
     assert.equal(meJson.data.phone, '012 345 678');
 
+    // 3c. Reject fake/non-image base64 payload disguised as PNG
+    const badAvatarRes = await fetch(`${baseUrl}/auth/customer/profile`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        avatar: 'data:image/png;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+      }),
+    });
+    assert.equal(badAvatarRes.status, 400);
+
     // 4. Promo Validation
     const promoRes = await fetch(`${baseUrl}/promos/validate`, {
       method: 'POST',
@@ -256,8 +270,22 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     assert.equal(khqrJson.data.md5.length, 32);
     assert.ok(khqrJson.data.qrImage.startsWith('data:image/png;base64,'));
 
-    // 6. Create Order -> My Orders -> Order Detail
-    const orderRes = await fetch(`${baseUrl}/orders`, {
+    // 6. Security checks on Create Order -> IDOR Protection -> Verified KHQR Order
+    // 6a. Reject unknown dishId
+    const badDishOrderRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        items: [{ dishId: 'fake_dish', quantity: 1 }],
+      }),
+    });
+    assert.equal(badDishOrderRes.status, 400);
+
+    // 6b. Server ignores client-spoofed isPaid=true, price=0.01, discount=999
+    const spoofedOrderRes = await fetch(`${baseUrl}/orders`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -268,26 +296,88 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
         phone: '012 345 678',
         address: 'Phnom Penh',
         orderType: 'delivery',
+        shippingOptionId: 'standard',
         paymentMethod: 'khqr',
         isPaid: true,
-        items: [{ dishId: 'dish_1', quantity: 2, price: 4.5 }],
+        items: [{ dishId: 'dish_1', quantity: 2, price: 0.01 }],
         deliveryFee: 0,
-        discount: 0.9,
+        discount: 999,
+        promoCode: 'PHUM10',
       }),
     });
-    assert.equal(orderRes.status, 201);
-    const orderJson = await orderRes.json();
+    assert.equal(spoofedOrderRes.status, 201);
+    const orderJson = await spoofedOrderRes.json();
     assert.equal(orderJson.data.subtotal, 9);
+    assert.equal(orderJson.data.discount, 0.9);
     assert.equal(orderJson.data.total, 8.1);
-    assert.equal(orderJson.data.status, 'preparing');
+    assert.equal(orderJson.data.isPaid, false);
+    assert.equal(orderJson.data.status, 'pending');
+
+    // 6c. Verified server khqr_transactions marks order paid & blocks MD5 replay
+    const paidKhqrRes = await fetch(`${baseUrl}/payments/bakong/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        amount: 33210,
+        currency: 'KHR',
+        billNumber: 'PY-ORD-PAID',
+      }),
+    });
+    const paidKhqr = (await paidKhqrRes.json()).data;
+    await mockDb.collection('khqr_transactions').doc(paidKhqr.md5).set({ isPaid: true }, { merge: true });
+
+    const paidOrderRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        orderType: 'delivery',
+        promoCode: 'PHUM10',
+        khqr_md5: paidKhqr.md5,
+        items: [{ dishId: 'dish_1', quantity: 2 }],
+      }),
+    });
+    assert.equal(paidOrderRes.status, 201);
+    const paidOrderJson = await paidOrderRes.json();
+    assert.equal(paidOrderJson.data.isPaid, true);
+    assert.equal(paidOrderJson.data.status, 'preparing');
+
+    // Replay same MD5 must NOT mark a second order as paid
+    const replayOrderRes = await fetch(`${baseUrl}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        customerName: 'Sok Dara',
+        phone: '012 345 678',
+        address: 'Phnom Penh',
+        khqr_md5: paidKhqr.md5,
+        items: [{ dishId: 'dish_1', quantity: 2 }],
+      }),
+    });
+    assert.equal(replayOrderRes.status, 201);
+    assert.equal((await replayOrderRes.json()).data.isPaid, false);
 
     const myOrdersRes = await fetch(`${baseUrl}/orders/my-orders`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(myOrdersRes.status, 200);
-    assert.equal((await myOrdersRes.json()).data.length, 1);
+    assert.equal((await myOrdersRes.json()).data.length, 3);
 
-    const detailRes = await fetch(`${baseUrl}/orders/${orderJson.data.orderId}`);
+    // 6d. IDOR protection: unauthenticated order detail blocked (403), owner allowed (200)
+    const idorRes = await fetch(`${baseUrl}/orders/${orderJson.data.orderId}`);
+    assert.equal(idorRes.status, 403);
+
+    const detailRes = await fetch(`${baseUrl}/orders/${orderJson.data.orderId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
     assert.equal(detailRes.status, 200);
     assert.equal((await detailRes.json()).data.orderId, orderJson.data.orderId);
 
@@ -318,6 +408,33 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     // 8. Unauthenticated protected route returns 401
     const unauthRes = await fetch(`${baseUrl}/orders/my-orders`);
     assert.equal(unauthRes.status, 401);
+
+    // 9. OTP 5-attempt brute-force lockout invalidates OTP code
+    const reg2Res = await fetch(`${baseUrl}/auth/customer/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test Lockout',
+        email: 'lockout@example.com',
+        password: 'password123',
+      }),
+    });
+    const realOtp2 = (await reg2Res.json()).devCode;
+    for (let i = 0; i < 5; i++) {
+      const wrongOtpRes = await fetch(`${baseUrl}/auth/customer/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'lockout@example.com', code: '000000' }),
+      });
+      assert.equal(wrongOtpRes.status, 400);
+    }
+    // Even the real OTP must now fail because attempts reached 5 and invalidated OTP
+    const afterLockoutRes = await fetch(`${baseUrl}/auth/customer/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'lockout@example.com', code: realOtp2 }),
+    });
+    assert.equal(afterLockoutRes.status, 400);
   } finally {
     server.close();
   }

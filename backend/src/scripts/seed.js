@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { getDb } from '../config/firebase.js';
 
 const CATEGORIES = [
@@ -187,9 +188,60 @@ async function seed() {
     batch.set(db.collection('promos').doc(promo.code), promo, { merge: true });
   }
 
+  const defaultHash = await bcrypt.hash('Password123!', 10);
+  const ADMIN_USERS = [
+    {
+      id: 'usr-01',
+      name: 'HIM Lihour',
+      email: 'admin@phumyeung.kh',
+      role: 'super_admin',
+      phone: '+855 12 889 900',
+      passwordHash: defaultHash,
+      status: 'active',
+      lastActiveAt: now,
+    },
+    {
+      id: 'usr-02',
+      name: 'VUTH Vatana',
+      email: 'manager@phumyeung.kh',
+      role: 'manager',
+      phone: '+855 17 554 221',
+      passwordHash: defaultHash,
+      status: 'active',
+      lastActiveAt: now,
+    },
+    {
+      id: 'usr-03',
+      name: 'LORN Sovannarorth',
+      email: 'staff@phumyeung.kh',
+      role: 'staff',
+      phone: '+855 96 332 118',
+      passwordHash: defaultHash,
+      status: 'active',
+      lastActiveAt: now,
+    },
+  ];
+
+  for (const adminUser of ADMIN_USERS) {
+    batch.set(db.collection('admin_users').doc(adminUser.id), adminUser, {
+      merge: true,
+    });
+  }
+
+  batch.set(
+    db.collection('settings').doc('store'),
+    {
+      storeName: 'ភោជនីយដ្ឋាន ភូមិយើង (Phum Yeung)',
+      exchangeRateKhr: 4100,
+      khqrAccount: 'phum_yeung@aclb',
+      merchantName: 'Phum Yeung Restaurant',
+    },
+    { merge: true },
+  );
+
   await batch.commit();
   console.log(
-    `Seeded ${CATEGORIES.length} categories, ${DISHES.length} dishes, and ${PROMOS.length} promos to Firestore.`,
+    `Seeded ${CATEGORIES.length} categories, ${DISHES.length} dishes, ${PROMOS.length} promos, and ${ADMIN_USERS.length} admin users to Firestore.`,
   );
   process.exit(0);
 }

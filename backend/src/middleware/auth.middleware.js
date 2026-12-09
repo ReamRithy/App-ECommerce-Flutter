@@ -43,3 +43,19 @@ export function optionalAuth(req, _res, next) {
   }
   return next();
 }
+
+/**
+ * Enforces Role-Based Access Control (RBAC) for admin routes.
+ */
+export function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    const role = req.user?.role;
+    if (!role || !allowedRoles.includes(role)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: insufficient role permissions',
+      });
+    }
+    return next();
+  };
+}

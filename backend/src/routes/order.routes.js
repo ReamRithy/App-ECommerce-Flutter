@@ -4,12 +4,19 @@ import {
   getMyOrders,
   getOrderById,
 } from '../controllers/order.controller.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.middleware.js';
+import { optionalAuth, requireAuth } from '../middleware/auth.middleware.js';
+import { createRateLimiter } from '../middleware/rateLimit.middleware.js';
 
 const router = Router();
 
-router.post('/', optionalAuth, createOrder);
+const orderCreateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: 'អ្នកបានបង្កើតការកុម្ម៉ង់ញឹកញាប់ពេក សូមរង់ចាំបន្តិច',
+});
+
+router.post('/', orderCreateLimiter, optionalAuth, createOrder);
 router.get('/my-orders', requireAuth, getMyOrders);
-router.get('/:id', getOrderById);
+router.get('/:id', optionalAuth, getOrderById);
 
 export default router;
