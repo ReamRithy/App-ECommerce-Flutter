@@ -12,9 +12,21 @@ export interface AdminUser {
 }
 
 export interface AuthSession {
-  token: string;
   expiresAt: number;
+  csrfToken?: string;
   user: AdminUser;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  targetId: string;
+  details?: Record<string, unknown>;
+  ip: string;
+  createdAt: string;
 }
 
 export interface Category {

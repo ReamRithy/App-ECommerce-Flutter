@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Edit3, Plus, Search, Star, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { EmptyState, ErrorState, TableSkeleton } from '../components/ui/StateViews';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatKHR, formatUSD } from '../data/mockData';
 import {
@@ -26,6 +27,7 @@ const EMPTY_FORM = {
 };
 
 export function DishesPage() {
+  const { hasRole } = useAuth();
   const [dishes, setDishes] = useState<Dish[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -353,14 +355,16 @@ export function DishesPage() {
                         <Edit3 size={14} />
                         Edit
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        aria-label={`Delete ${dish.name_en}`}
-                        onClick={() => setDeleteTarget(dish)}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {hasRole(['super_admin', 'manager']) && (
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          aria-label={`Delete ${dish.name_en}`}
+                          onClick={() => setDeleteTarget(dish)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

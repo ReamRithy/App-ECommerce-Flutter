@@ -198,6 +198,9 @@ async function seed() {
       phone: '+855 12 889 900',
       passwordHash: defaultHash,
       status: 'active',
+      tokenVersion: 1,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
       lastActiveAt: now,
     },
     {
@@ -208,6 +211,9 @@ async function seed() {
       phone: '+855 17 554 221',
       passwordHash: defaultHash,
       status: 'active',
+      tokenVersion: 1,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
       lastActiveAt: now,
     },
     {
@@ -218,6 +224,9 @@ async function seed() {
       phone: '+855 96 332 118',
       passwordHash: defaultHash,
       status: 'active',
+      tokenVersion: 1,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
       lastActiveAt: now,
     },
   ];

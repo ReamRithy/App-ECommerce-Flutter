@@ -4,7 +4,14 @@ import { Eye, EyeOff, Lock, Mail, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
-import { DEMO_ACCOUNTS } from '../data/mockData';
+
+const DEV_ROLE_EMAILS = import.meta.env.DEV
+  ? [
+      { email: 'admin@phumyeung.kh', label: 'Super Admin' },
+      { email: 'manager@phumyeung.kh', label: 'Manager' },
+      { email: 'staff@phumyeung.kh', label: 'Staff' },
+    ]
+  : [];
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -13,9 +20,9 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [email, setEmail] = useState('admin@phumyeung.kh');
-  const [password, setPassword] = useState('Password123!');
-  const [rememberMe, setRememberMe] = useState(true);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -43,7 +50,7 @@ export function LoginPage() {
       pushToast({
         variant: 'success',
         title: 'Welcome back',
-        description: `Signed in and redirected to ${intendedPath}`,
+        description: `Signed in securely via HttpOnly session`,
       });
       navigate(intendedPath, { replace: true });
     } catch (err) {
@@ -74,8 +81,7 @@ export function LoginPage() {
         {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
       </button>
 
-      <div style={{ width: 'min(460px, 100%)', display: 'grid', gap: 18 }}>
-        {/* Brand Header */}
+      <div style={{ width: 'min(440px, 100%)', display: 'grid', gap: 18 }}>
         <div style={{ textAlign: 'center', display: 'grid', gap: 8, justifyItems: 'center' }}>
           <div className="brand-mark" style={{ width: 48, height: 48, borderRadius: 15, fontSize: '1.35rem' }}>
             ភ
@@ -83,13 +89,12 @@ export function LoginPage() {
           <div>
             <h1 className="page-title">ភោជនីយដ្ឋាន ភូមិយើង</h1>
             <p className="page-subtitle">
-              Admin Console &bull; Route Auth &amp; Role-Based Access
+              Admin Console &bull; HttpOnly Session &amp; Role-Based Access
             </p>
           </div>
         </div>
 
-        {/* Sign In Card */}
-        <form className="card" onSubmit={handleSubmit} style={{ padding: 28, display: 'grid', gap: 16 }}>
+        <form className="card" onSubmit={(e) => void handleSubmit(e)} style={{ padding: 28, display: 'grid', gap: 16 }}>
           {intendedPath !== '/dashboard' && (
             <div
               style={{
@@ -148,7 +153,7 @@ export function LoginPage() {
                 style={{ paddingLeft: 38 }}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@phumyeung.kh"
+                placeholder="name@phumyeung.kh"
                 autoComplete="email"
               />
             </div>
@@ -176,7 +181,7 @@ export function LoginPage() {
                 style={{ paddingLeft: 38, paddingRight: 42 }}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Enter your password"
                 autoComplete="current-password"
               />
               <button
@@ -196,6 +201,25 @@ export function LoginPage() {
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+            {password !== password.trim() && (
+              <span className="field-hint" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span>Note: Password contains leading or trailing spaces.</span>
+                <button
+                  type="button"
+                  onClick={() => setPassword((p) => p.trim())}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--accent-primary)',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    padding: 0,
+                  }}
+                >
+                  Remove spaces
+                </button>
+              </span>
+            )}
           </div>
 
           <label
@@ -213,48 +237,35 @@ export function LoginPage() {
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
             />
-            Remember session for 7 days (localStorage vs sessionStorage)
+            Keep signed in for 24 hours (HttpOnly Cookie)
           </label>
 
           <button type="submit" className="btn btn-primary" disabled={submitting} style={{ height: 44 }}>
-            {submitting ? 'Verifying JWT session...' : 'Sign in to Admin Panel'}
+            {submitting ? 'Verifying credentials...' : 'Sign in to Admin Panel'}
           </button>
-        </form>
 
-        {/* RBAC Quick-Fill Accounts */}
-        <div className="card" style={{ padding: 18, display: 'grid', gap: 10 }}>
-          <div className="meta-label">Quick Test Accounts (RBAC Demo)</div>
-          <div style={{ display: 'grid', gap: 8 }}>
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.email}
-                type="button"
-                className="btn btn-secondary"
-                style={{
-                  height: 'auto',
-                  padding: '9px 12px',
-                  justifyContent: 'space-between',
-                  textAlign: 'left',
-                }}
-                onClick={() => {
-                  setEmail(acc.email);
-                  setPassword(acc.password);
-                  setError('');
-                }}
-              >
-                <span>
-                  <span style={{ display: 'block', fontWeight: 600, fontSize: '0.86rem' }}>
-                    {acc.label} &bull; {acc.email}
-                  </span>
-                  <span style={{ display: 'block', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 400 }}>
-                    {acc.roleTitle}
-                  </span>
-                </span>
-                <span className="badge badge-neutral">Use</span>
-              </button>
-            ))}
-          </div>
-        </div>
+          {DEV_ROLE_EMAILS.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', width: '100%' }}>
+                Dev email shortcuts:
+              </span>
+              {DEV_ROLE_EMAILS.map((item) => (
+                <button
+                  key={item.email}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ height: 28, fontSize: '0.76rem' }}
+                  onClick={() => {
+                    setEmail(item.email);
+                    setError('');
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </form>
       </div>
     </div>
   );

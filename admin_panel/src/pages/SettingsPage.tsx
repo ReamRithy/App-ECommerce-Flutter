@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { KeyRound, Save, Server } from 'lucide-react';
+import { Activity, KeyRound, Save, Server } from 'lucide-react';
 import { TableSkeleton } from '../components/ui/StateViews';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
@@ -7,8 +7,10 @@ import {
   API_BASE_URL,
   checkBackendHealth,
   fetchAdminSettings,
+  fetchAuditLogs,
   updateAdminSettings,
 } from '../services/api';
+import type { AuditLogEntry } from '../types';
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -17,6 +19,7 @@ export function SettingsPage() {
   const [exchangeRate, setExchangeRate] = useState('4100');
   const [khqrAccount, setKhqrAccount] = useState('phum_yeung@aclb');
   const [merchantName, setMerchantName] = useState('Phum Yeung Restaurant');
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -24,11 +27,15 @@ export function SettingsPage() {
   useEffect(() => {
     void (async () => {
       try {
-        const s = await fetchAdminSettings();
+        const [s, logs] = await Promise.all([
+          fetchAdminSettings(),
+          fetchAuditLogs(),
+        ]);
         setStoreName(s.storeName);
         setExchangeRate(String(s.exchangeRateKhr));
         setKhqrAccount(s.khqrAccount);
         setMerchantName(s.merchantName);
+        setAuditLogs(logs);
       } finally {
         setLoading(false);
       }
@@ -45,6 +52,8 @@ export function SettingsPage() {
         khqrAccount,
         merchantName,
       });
+      const logs = await fetchAuditLogs();
+      setAuditLogs(logs);
       pushToast({
         variant: 'success',
         title: 'Settings saved to Firestore',
@@ -77,9 +86,9 @@ export function SettingsPage() {
   return (
     <div style={{ display: 'grid', gap: 20 }}>
       <div>
-        <h1 className="page-title">System Settings</h1>
+        <h1 className="page-title">System Settings &amp; Security Audit</h1>
         <p className="page-subtitle">
-          Super Admin exclusive route — persisted in Firestore settings/store
+          Super Admin exclusive route — persisted in Firestore settings/store &amp; admin_audit_logs
         </p>
       </div>
 
@@ -147,7 +156,7 @@ export function SettingsPage() {
         <div className="card col-span-5" style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Server size={18} style={{ color: 'var(--accent-primary)' }} />
-            <h2 className="section-heading">Backend Connection</h2>
+            <h2 className="section-heading">Backend Security Posture</h2>
           </div>
 
           <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
@@ -177,11 +186,71 @@ export function SettingsPage() {
           >
             <KeyRound size={16} style={{ flexShrink: 0, marginTop: 2 }} />
             <span>
-              All admin mutations require a signed JWT verified on the Express server and enforced by Firestore role rules.
+              Protected by HttpOnly JWT cookies, CSRF double-submit tokens, tokenVersion revocation, and account lockout.
             </span>
           </div>
         </div>
       </div>
+
+      {/* Security Audit Log Table */}
+      <section className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div
+          style={{
+            padding: '16px 20px',
+            borderBottom: '1px solid var(--border-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <Activity size={17} style={{ color: 'var(--accent-primary)' }} />
+          <div>
+            <h2 className="section-heading">Security Audit Logs</h2>
+            <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+              Latest admin logins, role updates, payment confirmations, and catalog mutations
+            </p>
+          </div>
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Target</th>
+              </tr>
+            </thead>
+            <tbody>
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={4} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                    No audit events recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                auditLogs.slice(0, 15).map((log) => (
+                  <tr key={log.id}>
+                    <td className="tabular-nums" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                      {new Date(log.createdAt).toLocaleString()}
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>{log.actorEmail}</div>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{log.actorRole}</div>
+                    </td>
+                    <td>
+                      <span className="badge badge-neutral">{log.action}</span>
+                    </td>
+                    <td className="tabular-nums" style={{ fontSize: '0.84rem' }}>
+                      {log.targetId || '—'}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

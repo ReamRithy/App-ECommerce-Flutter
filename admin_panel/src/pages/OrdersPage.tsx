@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { CheckCircle2, Eye, MapPin, Phone, RefreshCw, Search, X } from 'lucide-react';
 import { OrderStatusSelect } from '../components/ui/OrderStatusControl';
 import { EmptyState, ErrorState, TableSkeleton } from '../components/ui/StateViews';
+import { useAuth } from '../context/AuthContext';
 import { ORDER_STATUS_OPTIONS, useOrders } from '../context/OrderContext';
 import { useToast } from '../context/ToastContext';
 import { formatKHR, formatUSD } from '../data/mockData';
@@ -14,6 +15,7 @@ const STATUS_FILTERS: Array<{ value: 'all' | OrderStatus; label: string }> = [
 ];
 
 export function OrdersPage() {
+  const { hasRole } = useAuth();
   const {
     orders,
     loading,
@@ -408,16 +410,18 @@ export function OrdersPage() {
               </div>
             </div>
 
-            {!selectedOrder.isPaid && selectedOrder.status !== 'cancelled' && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleMarkPaid(selectedOrder.id)}
-              >
-                <CheckCircle2 size={16} />
-                Confirm Payment Received
-              </button>
-            )}
+            {hasRole(['super_admin', 'manager']) &&
+              !selectedOrder.isPaid &&
+              selectedOrder.status !== 'cancelled' && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleMarkPaid(selectedOrder.id)}
+                >
+                  <CheckCircle2 size={16} />
+                  Confirm Payment Received
+                </button>
+              )}
           </div>
         </div>
       )}
