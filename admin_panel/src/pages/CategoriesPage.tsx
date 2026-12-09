@@ -2,11 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { FolderKanban, Plus, Trash2 } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { ErrorState, TableSkeleton } from '../components/ui/StateViews';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { createCategory, deleteCategory, fetchCategories } from '../services/api';
 import type { Category } from '../types';
 
 export function CategoriesPage() {
+  const { hasRole } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -123,15 +125,17 @@ export function CategoriesPage() {
                 <span className="badge badge-neutral tabular-nums">
                   {cat.products_count ?? 0}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  style={{ width: 32, height: 32, color: 'var(--text-muted)' }}
-                  aria-label={`Delete ${cat.name_en}`}
-                  onClick={() => void handleDelete(cat)}
-                >
-                  <Trash2 size={14} />
-                </button>
+                {hasRole(['super_admin', 'manager']) && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    style={{ width: 32, height: 32, color: 'var(--text-muted)' }}
+                    aria-label={`Delete ${cat.name_en}`}
+                    onClick={() => void handleDelete(cat)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
               </div>
             </div>
           ))}

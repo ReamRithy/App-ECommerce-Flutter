@@ -20,7 +20,7 @@ export function UsersPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('Password123!');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('staff');
   const [saving, setSaving] = useState(false);
 
@@ -70,6 +70,8 @@ export function UsersPage() {
       pushToast({ variant: 'success', title: 'Admin account created', description: created.email });
       setName('');
       setEmail('');
+      setPassword('');
+      setRole('staff');
       setInviteOpen(false);
     } catch (err) {
       pushToast({
@@ -191,7 +193,8 @@ export function UsersPage() {
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              minLength={6}
+              placeholder="Min 10 chars (upper, lower, number)"
+              minLength={10}
               required
             />
           </div>
@@ -201,10 +204,15 @@ export function UsersPage() {
               className="select"
               value={role}
               onChange={(e) => setRole(e.target.value as UserRole)}
+              disabled={currentUser?.role !== 'super_admin'}
             >
               <option value="staff">Staff (Orders &amp; Menu)</option>
-              <option value="manager">Manager (Operations + Team)</option>
-              <option value="super_admin">Super Admin (Full System)</option>
+              {currentUser?.role === 'super_admin' && (
+                <>
+                  <option value="manager">Manager (Operations + Team)</option>
+                  <option value="super_admin">Super Admin (Full System)</option>
+                </>
+              )}
             </select>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>

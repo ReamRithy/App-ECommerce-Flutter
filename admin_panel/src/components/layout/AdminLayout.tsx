@@ -125,12 +125,12 @@ export function AdminLayout() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     pushToast({
       variant: 'info',
       title: 'Signed out safely',
-      description: 'Your admin session token has been cleared.',
+      description: 'Your server session has been revoked.',
     });
     navigate('/login', { replace: true });
   };
@@ -345,7 +345,7 @@ export function AdminLayout() {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
             >
               <LogOut size={15} />
               <span className="desktop-only">Sign out</span>

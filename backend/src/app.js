@@ -18,9 +18,14 @@ export function createApp({ dbProvider = getDb } = {}) {
 
   app.locals.getDb = dbProvider;
 
+  if (env.nodeEnv === 'production') {
+    app.set('trust proxy', 1);
+  }
+
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      referrerPolicy: { policy: 'no-referrer' },
     }),
   );
 
@@ -35,8 +40,9 @@ export function createApp({ dbProvider = getDb } = {}) {
         }
         return callback(new Error('Origin not allowed by CORS'));
       },
+      credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
     }),
   );
 

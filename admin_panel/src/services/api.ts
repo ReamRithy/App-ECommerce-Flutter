@@ -1,5 +1,6 @@
 import type {
   AdminUser,
+  AuditLogEntry,
   AuthSession,
   Category,
   Dish,
@@ -12,17 +13,23 @@ import type {
 export const API_BASE_URL =
   import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
-export const SESSION_KEY = 'phum_yeung_admin_session';
+let inMemoryCsrfToken = '';
+let unauthorizedHandler: (() => void) | null = null;
 
-export function getStoredToken(): string | null {
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  unauthorizedHandler = fn;
+}
+
+function readCsrfCookie(): string {
+  if (inMemoryCsrfToken) return inMemoryCsrfToken;
   try {
-    const raw =
-      localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AuthSession;
-    return parsed?.token || null;
+    const match = document.cookie
+      .split(';')
+      .map((s) => s.trim())
+      .find((s) => s.startsWith('phum_yeung_admin_csrf='));
+    return match ? decodeURIComponent(match.split('=')[1] || '') : '';
   } catch {
-    return null;
+    return '';
   }
 }
 
@@ -31,24 +38,30 @@ async function apiRequest<T>(
   options: RequestInit = {},
   { auth = true }: { auth?: boolean } = {},
 ): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
-  if (auth) {
-    const token = getStoredToken();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
+
+  if (auth && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = readCsrfCookie();
+    if (csrf) {
+      headers.set('X-CSRF-Token', csrf);
     }
   }
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers,
+    credentials: 'include',
   });
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && auth && path !== '/admin/auth/me') {
+      unauthorizedHandler?.();
+    }
     const msg =
       (payload as { message?: string })?.message ||
       `Request failed (${res.status})`;
@@ -83,7 +96,7 @@ export async function checkBackendHealth(): Promise<{
 }
 
 // ============================================================================
-// REAL ADMIN AUTH
+// REAL ADMIN AUTH (HttpOnly Cookie + CSRF)
 // ============================================================================
 
 export async function loginAdmin(input: {
@@ -99,11 +112,32 @@ export async function loginAdmin(input: {
     },
     { auth: false },
   );
+  if (res.data?.csrfToken) {
+    inMemoryCsrfToken = res.data.csrfToken;
+  }
   return res.data;
+}
+
+export async function logoutAdmin(): Promise<void> {
+  try {
+    await apiRequest('/admin/auth/logout', { method: 'POST' });
+  } finally {
+    inMemoryCsrfToken = '';
+  }
 }
 
 export async function fetchAdminMe(): Promise<AdminUser> {
   const res = await apiRequest<{ data: AdminUser }>('/admin/auth/me');
+  return res.data;
+}
+
+export async function fetchAdminSession(): Promise<{
+  authenticated: boolean;
+  user: AdminUser | null;
+}> {
+  const res = await apiRequest<{
+    data: { authenticated: boolean; user: AdminUser | null };
+  }>('/admin/auth/session', {}, { auth: false });
   return res.data;
 }
 
@@ -283,7 +317,7 @@ export async function createAdminUser(payload: {
   name: string;
   email: string;
   role: UserRole;
-  password?: string;
+  password: string;
 }): Promise<AdminUser> {
   const res = await apiRequest<{ data: AdminUser }>('/admin/users', {
     method: 'POST',
@@ -304,7 +338,7 @@ export async function updateAdminUserRole(
 }
 
 // ============================================================================
-// REAL SETTINGS
+// REAL SETTINGS & AUDIT LOGS
 // ============================================================================
 
 export interface StoreSettings {
@@ -326,5 +360,10 @@ export async function updateAdminSettings(
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+  return res.data;
+}
+
+export async function fetchAuditLogs(): Promise<AuditLogEntry[]> {
+  const res = await apiRequest<{ data: AuditLogEntry[] }>('/admin/audit-logs');
   return res.data;
 }
