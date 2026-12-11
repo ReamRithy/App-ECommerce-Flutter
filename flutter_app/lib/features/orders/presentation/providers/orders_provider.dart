@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
 import 'package:flutter_app/features/auth/presentation/providers/customer_auth_provider.dart';
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
+import 'package:flutter_app/features/orders/data/order_submission.dart';
 
 class OrdersNotifier extends Notifier<List<OrderEntity>> {
   final Set<String> _unsyncedOrderIds = <String>{};
@@ -21,12 +23,15 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
     final authIdentity = ref.watch(
       customerAuthProvider.select((s) => (s.isAuthenticated, s.user?.id)),
     );
+    _unsyncedOrderIds.clear();
     _activeRequestEpoch++;
     final epoch = _activeRequestEpoch;
     final scopeKey =
-        (authIdentity.$1 && authIdentity.$2 != null && authIdentity.$2!.isNotEmpty)
-            ? authIdentity.$2!
-            : 'guest';
+        (authIdentity.$1 &&
+            authIdentity.$2 != null &&
+            authIdentity.$2!.isNotEmpty)
+        ? authIdentity.$2!
+        : 'guest';
 
     Future.microtask(() async {
       await _loadCachedOrders(scopeKey, epoch);
@@ -47,18 +52,21 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
       if (decoded is! List) return;
       final cached = decoded
           .whereType<Map>()
+          .where((m) => m['server_confirmed'] is bool)
           .map((m) => OrderEntity.fromJson(Map<String, dynamic>.from(m)))
           .where((o) => o.id.isNotEmpty)
           .toList();
       if (epoch != _activeRequestEpoch || cached.isEmpty) return;
+      _unsyncedOrderIds.addAll(
+        cached
+            .where((o) => !o.serverConfirmed && o.checkoutKey != null)
+            .map((o) => o.id),
+      );
       if (state.isEmpty) {
         state = cached;
       } else {
         final existingIds = state.map((o) => o.id).toSet();
-        state = [
-          ...state,
-          ...cached.where((o) => !existingIds.contains(o.id)),
-        ];
+        state = [...state, ...cached.where((o) => !existingIds.contains(o.id))];
       }
     } catch (e) {
       if (kDebugMode) debugPrint('Failed to load cached orders: $e');
@@ -85,76 +93,18 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
 
   Future<void> _syncPendingOrders() async {
     if (_unsyncedOrderIds.isEmpty) return;
-    final pendingList =
-        state.where((o) => _unsyncedOrderIds.contains(o.id)).toList();
+    final pendingList = state
+        .where((o) => _unsyncedOrderIds.contains(o.id))
+        .toList();
     if (pendingList.isEmpty) return;
 
-    final dio = ref.read(dioProvider);
-    final authState = ref.read(customerAuthProvider);
-    final token = authState.user?.token ?? '';
-
     for (final order in pendingList) {
+      if (order.checkoutKey == null || order.khqrMd5 == null) continue;
       try {
-        final isPickup = order.deliveryType == 'pickup';
-        final city = order.shippingAddress['city']?.toString().trim() ?? 'Phnom Penh';
-        final street = order.shippingAddress['street']?.toString().trim() ?? '';
-        final payload = {
-          if (authState.user?.id != null && authState.user!.id.isNotEmpty)
-            'customer_id': authState.user!.id,
-          'customerName': order.shippingAddress['name']?.toString() ?? 'អតិថិជន',
-          'phone': order.shippingAddress['phone']?.toString() ?? '',
-          'email': order.shippingAddress['email']?.toString() ??
-              authState.user?.email ??
-              '',
-          'orderType': isPickup ? 'pickup' : 'delivery',
-          'deliveryDistrict': isPickup ? null : city,
-          'address': isPickup ? 'Central Kitchen Hub Pickup' : '$city, $street',
-          'notes': order.notes ?? '',
-          'paymentMethod': order.paymentMethod.name,
-          'isPaid': order.paymentStatus == PaymentStatus.paid,
-          'items': order.items
-              .map((item) => {
-                    'dishId': item.productId,
-                    'name_km': item.name,
-                    'name_en': item.name,
-                    'price': item.price,
-                    'quantity': item.quantity,
-                    'image': item.image ?? '',
-                  })
-              .toList(),
-          'subtotal': order.subtotal,
-          'deliveryFee': order.shippingFee,
-          'discount': order.discount,
-          'total': order.totalAmount,
-          if (order.khqrString != null) 'khqr_string': order.khqrString,
-          if (order.khqrMd5 != null) 'khqr_md5': order.khqrMd5,
-        };
-
-        final response = await dio.post(
-          '/orders',
-          data: payload,
-          options: Options(
-            headers: token.isNotEmpty
-                ? {'Authorization': 'Bearer $token'}
-                : null,
-          ),
-        );
-
-        if ((response.statusCode == 201 || response.statusCode == 200) &&
-            response.data is Map &&
-            response.data['data'] is Map) {
-          final synced = OrderEntity.fromJson(
-            Map<String, dynamic>.from(response.data['data'] as Map),
-          );
-          _unsyncedOrderIds.remove(order.id);
-          state = [
-            synced,
-            ...state.where((o) => o.id != order.id && o.id != synced.id),
-          ];
-          await _persistOrdersCache(_cacheScopeKey, state);
-        }
+        final synced = await submitOrder(ref.read(dioProvider), order);
+        await replaceDraft(order.id, synced);
       } catch (e) {
-        if (kDebugMode) debugPrint('Pending order retry failed (${order.id}): $e');
+        if (kDebugMode) debugPrint('Order confirmation is still pending: $e');
       }
     }
   }
@@ -162,17 +112,27 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
   Future<OrderEntity?> refreshOrderById(String orderId) async {
     try {
       final dio = ref.read(dioProvider);
-      final response = await dio.get('/orders/$orderId');
+      final cached = findById(orderId);
+      final response = await dio.get(
+        '/orders/$orderId',
+        options: Options(
+          headers: {
+            if (cached?.guestAccessToken != null)
+              'X-Order-Access-Token': cached!.guestAccessToken,
+          },
+        ),
+      );
       if (response.statusCode == 200 &&
           response.data is Map &&
           response.data['data'] is Map) {
-        final updated = OrderEntity.fromJson(
-          Map<String, dynamic>.from(response.data['data'] as Map),
-        );
-        state = [
-          updated,
-          ...state.where((o) => o.id != updated.id),
-        ];
+        final updated =
+            OrderEntity.fromJson(
+              Map<String, dynamic>.from(response.data['data'] as Map),
+            ).copyWith(
+              checkoutKey: cached?.checkoutKey,
+              guestAccessToken: cached?.guestAccessToken,
+            );
+        state = [updated, ...state.where((o) => o.id != updated.id)];
         await _persistOrdersCache(_cacheScopeKey, state);
         return updated;
       }
@@ -209,7 +169,9 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
         final List raw = (myRes.data['data'] as List?) ?? [];
         final serverOrders = raw
             .whereType<Map>()
-            .map((json) => OrderEntity.fromJson(Map<String, dynamic>.from(json)))
+            .map(
+              (json) => OrderEntity.fromJson(Map<String, dynamic>.from(json)),
+            )
             .where((o) => o.id.isNotEmpty)
             .toList();
 
@@ -217,7 +179,8 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
         final serverIds = serverOrders.map((o) => o.id).toSet();
         final remainingUnsynced = state
             .where(
-              (o) => _unsyncedOrderIds.contains(o.id) && !serverIds.contains(o.id),
+              (o) =>
+                  _unsyncedOrderIds.contains(o.id) && !serverIds.contains(o.id),
             )
             .toList();
 
@@ -238,37 +201,35 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
     }
   }
 
-  void addOrder(OrderEntity order, {bool isSyncedToServer = true}) {
+  Future<void> addOrder(
+    OrderEntity order, {
+    bool isSyncedToServer = true,
+  }) async {
     if (isSyncedToServer) {
       _unsyncedOrderIds.remove(order.id);
     } else {
       _unsyncedOrderIds.add(order.id);
     }
     state = [order, ...state.where((o) => o.id != order.id)];
-    _persistOrdersCache(_cacheScopeKey, state);
+    await _persistOrdersCache(_cacheScopeKey, state);
   }
 
   void updateOrderStatus(String orderId, OrderStatus status) {
     state = [
       for (final o in state)
-        if (o.id == orderId) o.copyWith(status: status) else o
+        if (o.id == orderId) o.copyWith(status: status) else o,
     ];
     _persistOrdersCache(_cacheScopeKey, state);
   }
 
-  void markOrderAsPaid(String orderId) {
+  Future<void> replaceDraft(String draftId, OrderEntity confirmed) async {
+    _unsyncedOrderIds.remove(draftId);
+    _unsyncedOrderIds.remove(confirmed.id);
     state = [
-      for (final o in state)
-        if (o.id == orderId)
-          o.copyWith(
-            paymentStatus: PaymentStatus.paid,
-            status: OrderStatus.preparing,
-            paidAt: DateTime.now(),
-          )
-        else
-          o
+      confirmed,
+      ...state.where((o) => o.id != draftId && o.id != confirmed.id),
     ];
-    _persistOrdersCache(_cacheScopeKey, state);
+    await _persistOrdersCache(_cacheScopeKey, state);
   }
 
   OrderEntity? findById(String orderId) {
@@ -280,11 +241,14 @@ class OrdersNotifier extends Notifier<List<OrderEntity>> {
   }
 }
 
-final ordersProvider =
-    NotifierProvider<OrdersNotifier, List<OrderEntity>>(OrdersNotifier.new);
+final ordersProvider = NotifierProvider<OrdersNotifier, List<OrderEntity>>(
+  OrdersNotifier.new,
+);
 
-final orderDetailProvider =
-    Provider.family<OrderEntity?, String>((ref, orderId) {
+final orderDetailProvider = Provider.family<OrderEntity?, String>((
+  ref,
+  orderId,
+) {
   final orders = ref.watch(ordersProvider);
   try {
     return orders.firstWhere((o) => o.id == orderId);

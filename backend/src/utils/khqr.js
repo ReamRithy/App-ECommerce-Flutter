@@ -105,7 +105,7 @@ export async function checkBakongMd5(md5) {
     const body = await res.json();
     const isRateLimited = body?.errorCode === 17;
     const hasHash = Boolean(body?.data?.hash);
-    const isPaid = body?.responseCode === 0 || hasHash;
+    const isPaid = res.ok && !isRateLimited && body?.responseCode === 0 && hasHash;
 
     return {
       isPaid,

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,6 +49,32 @@ class OrderSuccessScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final order = ref.watch(orderDetailProvider(orderId));
+    if (order == null ||
+        !order.serverConfirmed ||
+        order.paymentStatus != PaymentStatus.paid ||
+        order.status == OrderStatus.cancelled) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('ការបញ្ជាក់ការបញ្ជាទិញ')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'មិនទាន់មានការបញ្ជាក់ការបង់ប្រាក់ពីប្រព័ន្ធទេ។ សូមពិនិត្យស្ថានភាពម្ដងទៀត។',
+                  textAlign: TextAlign.center,
+                ),
+                TextButton(
+                  onPressed: () => context.go('/orders'),
+                  child: const Text('មើលការបញ្ជាទិញ'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
@@ -137,7 +164,10 @@ class OrderSuccessScreen extends ConsumerWidget {
 
               // ETA pill
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFFF4ED),
                   borderRadius: BorderRadius.circular(24),
@@ -155,7 +185,7 @@ class OrderSuccessScreen extends ConsumerWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      order?.deliveryType == 'pickup'
+                      order.deliveryType == 'pickup'
                           ? 'រៀបចំរួចរាល់ក្នុង ~១៥ នាទី (មកទទួលនៅហាង)'
                           : 'ប៉ាន់ស្មានដឹកជញ្ជូន ~២០–៣៥ នាទី',
                       style: const TextStyle(
@@ -174,9 +204,7 @@ class OrderSuccessScreen extends ConsumerWidget {
               _DigitalReceiptCard(
                 orderId: orderId,
                 order: order,
-                formattedDateTime: order != null
-                    ? _formatDateTime(order.createdAt)
-                    : null,
+                formattedDateTime: _formatDateTime(order.createdAt),
                 onCopyOrderId: (id) => _copyOrderId(context, id),
               ),
             ],
@@ -275,8 +303,10 @@ class _DigitalReceiptCard extends StatelessWidget {
                   ),
                 ),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: isPaid
                         ? const Color(0xFFECFDF3)
@@ -287,7 +317,9 @@ class _DigitalReceiptCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        isPaid ? Icons.verified_rounded : Icons.schedule_rounded,
+                        isPaid
+                            ? Icons.verified_rounded
+                            : Icons.schedule_rounded,
                         size: 14,
                         color: isPaid
                             ? OrderSuccessScreen._successGreen
@@ -386,10 +418,7 @@ class _DigitalReceiptCard extends StatelessWidget {
                 ),
                 if (order != null) ...[
                   const SizedBox(height: 12),
-                  _ReceiptRow(
-                    label: 'កាលបរិច្ឆេទ',
-                    value: formattedDateTime,
-                  ),
+                  _ReceiptRow(label: 'កាលបរិច្ឆេទ', value: formattedDateTime),
                   const SizedBox(height: 12),
                   _ReceiptRow(
                     label: 'វិធីទូទាត់ប្រាក់',
@@ -496,11 +525,7 @@ class _ReceiptRow extends StatelessWidget {
   final String? value;
   final Widget? trailing;
 
-  const _ReceiptRow({
-    required this.label,
-    this.value,
-    this.trailing,
-  });
+  const _ReceiptRow({required this.label, this.value, this.trailing});
 
   @override
   Widget build(BuildContext context) {
@@ -511,7 +536,9 @@ class _ReceiptRow extends StatelessWidget {
         Text(
           label,
           style: const TextStyle(
-              color: OrderSuccessScreen._textMuted, fontSize: 13),
+            color: OrderSuccessScreen._textMuted,
+            fontSize: 13,
+          ),
         ),
         const SizedBox(width: 12),
         if (trailing != null)
@@ -577,8 +604,10 @@ class _SuccessBottomActions extends StatelessWidget {
                   icon: const Icon(Icons.local_shipping_outlined, size: 20),
                   label: const Text(
                     'តាមដានការកុម្ម៉ង់',
-                    style:
-                        TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15.5,
+                    ),
                   ),
                 ),
               ),
@@ -597,8 +626,10 @@ class _SuccessBottomActions extends StatelessWidget {
                   onPressed: () => context.go('/'),
                   child: const Text(
                     'ត្រឡប់ទៅទំព័រដើម',
-                    style:
-                        TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14.5,
+                    ),
                   ),
                 ),
               ),

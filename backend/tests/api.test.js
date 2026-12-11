@@ -3,105 +3,13 @@ import test from 'node:test';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { catalogCache } from '../src/utils/cache.js';
+import { createMockFirestore } from './helpers/firestore.js';
 
 // Prevent unit/contract tests from sending real Gmail SMTP emails to mock addresses
 env.nodeEnv = 'test';
 env.smtpUser = '';
 env.smtpPass = '';
-
-function createMockFirestore(initialCollections = {}) {
-  const store = new Map();
-  for (const [name, docs] of Object.entries(initialCollections)) {
-    const colMap = new Map();
-    for (const [id, data] of Object.entries(docs)) {
-      colMap.set(id, { ...data });
-    }
-    store.set(name, colMap);
-  }
-
-  function ensureCollection(name) {
-    if (!store.has(name)) store.set(name, new Map());
-    return store.get(name);
-  }
-
-  function makeDocSnapshot(id, data) {
-    return {
-      id,
-      exists: data !== undefined,
-      data: () => (data ? { ...data } : undefined),
-      ref: null,
-    };
-  }
-
-  function makeDocRef(colName, id) {
-    return {
-      id,
-      async get() {
-        const col = ensureCollection(colName);
-        const snap = makeDocSnapshot(id, col.get(id));
-        snap.ref = this;
-        return snap;
-      },
-      async set(data, opts = {}) {
-        const col = ensureCollection(colName);
-        const prev = opts.merge ? col.get(id) || {} : {};
-        col.set(id, { ...prev, ...data });
-      },
-      async update(data) {
-        const col = ensureCollection(colName);
-        const prev = col.get(id) || {};
-        col.set(id, { ...prev, ...data });
-      },
-    };
-  }
-
-  function makeQuery(colName, filters = [], maxLimit = null) {
-    return {
-      where(field, op, value) {
-        return makeQuery(colName, [...filters, { field, op, value }], maxLimit);
-      },
-      limit(n) {
-        return makeQuery(colName, filters, n);
-      },
-      async get() {
-        const col = ensureCollection(colName);
-        let entries = [...col.entries()];
-        for (const f of filters) {
-          if (f.op === '==') {
-            entries = entries.filter(([, doc]) => doc[f.field] === f.value);
-          }
-        }
-        if (maxLimit !== null) {
-          entries = entries.slice(0, maxLimit);
-        }
-        const docs = entries.map(([id, data]) => {
-          const snap = makeDocSnapshot(id, data);
-          snap.ref = makeDocRef(colName, id);
-          return snap;
-        });
-        return { empty: docs.length === 0, docs };
-      },
-    };
-  }
-
-  let autoIdCounter = 1;
-  return {
-    collection(name) {
-      return {
-        ...makeQuery(name),
-        doc(id) {
-          return makeDocRef(name, id);
-        },
-        async add(data) {
-          const id = `auto_${autoIdCounter++}`;
-          const ref = makeDocRef(name, id);
-          await ref.set(data);
-          return ref;
-        },
-      };
-    },
-  };
-}
+env.bakongToken = '';
 
 test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
   catalogCache.invalidate();
@@ -257,7 +165,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     // 5. Bakong KHQR Generate
     const khqrRes = await fetch(`${baseUrl}/payments/bakong/generate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': 'initial-checkout-0001' },
       body: JSON.stringify({
         amount: 18450,
         currency: 'KHR',
@@ -276,6 +184,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'unknown-checkout-0001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -289,6 +198,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'unpaid-checkout-0001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -316,7 +226,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
     // 6c. Verified server khqr_transactions marks order paid & blocks MD5 replay
     const paidKhqrRes = await fetch(`${baseUrl}/payments/bakong/generate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': 'paid-checkout-000001' },
       body: JSON.stringify({
         amount: 33210,
         currency: 'KHR',
@@ -330,6 +240,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'paid-checkout-000001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -352,6 +263,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': 'replay-checkout-0001',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -362,14 +274,13 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
         items: [{ dishId: 'dish_1', quantity: 2 }],
       }),
     });
-    assert.equal(replayOrderRes.status, 201);
-    assert.equal((await replayOrderRes.json()).data.isPaid, false);
+    assert.equal(replayOrderRes.status, 403);
 
     const myOrdersRes = await fetch(`${baseUrl}/orders/my-orders`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(myOrdersRes.status, 200);
-    assert.equal((await myOrdersRes.json()).data.length, 3);
+    assert.equal((await myOrdersRes.json()).data.length, 2);
 
     // 6d. IDOR protection: unauthenticated order detail blocked (403), owner allowed (200)
     const idorRes = await fetch(`${baseUrl}/orders/${orderJson.data.orderId}`);
@@ -399,7 +310,7 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
 
     const checkMd5Res = await fetch(`${baseUrl}/payments/bakong/check-md5`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ md5: khqrJson.data.md5 }),
     });
     assert.equal(checkMd5Res.status, 200);

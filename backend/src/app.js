@@ -42,7 +42,7 @@ export function createApp({ dbProvider = getDb } = {}) {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Order-Access-Token', 'Idempotency-Key'],
     }),
   );
 
@@ -72,14 +72,15 @@ export function createApp({ dbProvider = getDb } = {}) {
     if (err.message === 'Origin not allowed by CORS') {
       return res.status(403).json({ success: false, message: 'Forbidden origin' });
     }
-    console.error(err);
     const status = err.status || 500;
+    if (status >= 500) console.error(err);
     const isProdServerErr = env.nodeEnv === 'production' && status >= 500;
     return res.status(status).json({
       success: false,
       message: isProdServerErr
         ? 'Internal server error'
         : err.message || 'Internal server error',
+      ...(err.code && status < 500 ? { code: err.code } : {}),
     });
   });
 

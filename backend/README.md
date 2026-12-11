@@ -47,6 +47,39 @@ static const String cloudApiBaseUrl = 'https://<your-render-service>.onrender.co
 ```
 
 ## Available API Endpoints (`/api/...`)
+
+### Checkout security
+
+- Send a random, stable `Idempotency-Key` (16–128 URL-safe characters) to
+  `/payments/bakong/generate` and `/orders`. Reuse it for retries of that checkout;
+  a different request body with the same key returns `409`.
+- Guest clients generate a separate cryptographically random `guestAccessToken`
+  (at least 32 URL-safe characters) and send it in the generate/order body.
+  Keep it privately with the local order. Send `X-Order-Access-Token` to verify
+  the payment or fetch `/orders/:id`. An order ID alone never grants access.
+- Authenticated customers use their Bearer token for all checkout requests.
+  Verified payments are bound to that customer/guest and that checkout.
+- Payment references, current stock and the order are committed atomically.
+  Failed validation consumes neither payment nor stock. Retries return the
+  original order. New orders reserve stock; cancelling an unfulfilled order
+  restores that stock once. Completed/cancelled orders cannot be reopened.
+- Legacy guest orders without an access token are visible only through the
+  authenticated admin API; their public detail endpoint is intentionally closed.
+
+### Admin credentials
+
+Set distinct `SEED_SUPER_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD` and
+`SEED_STAFF_PASSWORD` values before creating missing seeded admin accounts.
+Passwords require 14–128 characters with uppercase, lowercase, number and symbol.
+Seeding preserves all existing admin passwords, roles and session versions.
+
+Run `npm run rotate-demo-passwords -- --apply` to replace only old demo passwords.
+Each affected account receives a different generated password, saved locally in
+`backend/.local/admin-credentials-*.json` (ignored by Git). Old sessions are
+revoked. Keep this credential file private.
+
+### Endpoints
+
 - `GET /api/health`
 - `POST /api/auth/customer/register`
 - `POST /api/auth/customer/verify`

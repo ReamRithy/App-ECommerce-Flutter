@@ -69,7 +69,7 @@ export function DashboardPage() {
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     try {
       await updateOrderStatus(orderId, nextStatus);
-      // Re-fetch analytics so active queue & total revenue (excluding cancelled) update immediately!
+      // Refresh the queue and received revenue after order status changes.
       const freshStats = await fetchAnalytics();
       setAnalytics(freshStats);
       pushToast({
@@ -161,7 +161,10 @@ export function DashboardPage() {
             <span className="tabular-nums" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
               {loading ? 'Loading...' : formatKHR(totalRevenue)}
             </span>
-            <span className="badge badge-neutral">Excl. cancelled</span>
+            <span className="badge badge-neutral">Paid · excl. cancelled</span>
+          </div>
+          <div style={{ marginTop: 8, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            Order value (excl. cancelled): {loading ? 'Loading...' : formatUSD(analytics?.totalOrderValue ?? 0)}
           </div>
         </div>
 

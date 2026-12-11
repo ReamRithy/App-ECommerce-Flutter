@@ -29,15 +29,16 @@ import {
   requireRole,
 } from '../middleware/auth.middleware.js';
 import { createRateLimiter } from '../middleware/rateLimit.middleware.js';
+import { ADMIN_LOGIN_COOLDOWN_MS } from '../config/admin-auth.js';
 
 const router = Router();
 
 const adminLoginLimiter = createRateLimiter({
-  windowMs: 15 * 60 * 1000,
+  windowMs: ADMIN_LOGIN_COOLDOWN_MS,
   max: 10,
   keyGenerator: (req) =>
     `${req.ip || 'unknown'}:${String(req.body?.email || '').trim().toLowerCase()}`,
-  message: 'Too many login attempts. Please wait 15 minutes before retrying.',
+  message: 'ព្យាយាមចូលច្រើនដងពេក។ សូមរង់ចាំ ៣០ វិនាទី រួចព្យាយាមម្ដងទៀត។',
 });
 
 // Public admin auth endpoints

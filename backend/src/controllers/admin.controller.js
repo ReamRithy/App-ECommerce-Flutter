@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { ADMIN_LOGIN_COOLDOWN_MS as LOCKOUT_MS } from '../config/admin-auth.js';
 import {
   ADMIN_COOKIE_NAME,
   ADMIN_CSRF_COOKIE,
@@ -9,6 +10,7 @@ import {
 } from '../middleware/auth.middleware.js';
 import { catalogCache } from '../utils/cache.js';
 import { loadAllCategories, loadAllDishes } from './catalog.controller.js';
+import { orderError } from '../utils/order-access.js';
 
 const VALID_ORDER_STATUSES = [
   'pending',
@@ -21,7 +23,6 @@ const VALID_ORDER_STATUSES = [
 const VALID_ROLES = ['super_admin', 'manager', 'staff'];
 const VALID_USER_STATUSES = ['active', 'invited', 'suspended'];
 const MAX_FAILED_LOGINS = 5;
-const LOCKOUT_MS = 15 * 60 * 1000;
 
 function sanitizeAdminUser(id, data) {
   return {
@@ -170,12 +171,19 @@ export async function adminLogin(req, res, next) {
     }
 
     // Account lockout check
-    const lockedUntilMs = data.lockedUntil ? Date.parse(data.lockedUntil) : 0;
+    let lockedUntilMs = data.lockedUntil ? Date.parse(data.lockedUntil) : 0;
+    // Shorten locks persisted under the previous 15-minute policy as well.
+    if (lockedUntilMs > Date.now() + LOCKOUT_MS) {
+      lockedUntilMs = Date.now() + LOCKOUT_MS;
+      await doc.ref.update({ lockedUntil: new Date(lockedUntilMs).toISOString() });
+    }
     if (lockedUntilMs && Date.now() < lockedUntilMs) {
-      const waitMin = Math.ceil((lockedUntilMs - Date.now()) / 60000);
+      const waitSeconds = Math.max(1, Math.ceil((lockedUntilMs - Date.now()) / 1000));
+      res.setHeader('Retry-After', String(waitSeconds));
       return res.status(429).json({
         success: false,
-        message: `គណនីត្រូវបានផ្អាកបណ្តោះអាសន្នដោយសារវាយខុសច្រើនដង សូមរង់ចាំ ${waitMin} នាទី`,
+        retryAfterSeconds: waitSeconds,
+        message: `គណនីត្រូវបានផ្អាកបណ្តោះអាសន្នដោយសារវាយខុសច្រើនដង សូមរង់ចាំ ${waitSeconds} វិនាទី`,
       });
     }
 
@@ -195,8 +203,9 @@ export async function adminLogin(req, res, next) {
 
       return res.status(401).json({
         success: false,
+        ...(shouldLock ? { retryAfterSeconds: LOCKOUT_MS / 1000 } : {}),
         message: shouldLock
-          ? 'ព្យាយាមខុស ៥ ដងជាប់គ្នា! គណនីត្រូវបានចាក់សោ ១៥ នាទី។'
+          ? 'ព្យាយាមខុស ៥ ដងជាប់គ្នា! គណនីត្រូវបានចាក់សោ ៣០ វិនាទី។'
           : 'អ៊ីមែល ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ (Invalid credentials)',
       });
     }
@@ -365,8 +374,12 @@ export async function getAdminAnalytics(req, res, next) {
 
     const orders = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const nonCancelled = orders.filter((o) => o.status !== 'cancelled');
+    const paidOrders = nonCancelled.filter((o) => o.isPaid === true);
 
     const totalRevenue = Number(
+      paidOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0).toFixed(2),
+    );
+    const totalOrderValue = Number(
       nonCancelled.reduce((sum, o) => sum + (Number(o.total) || 0), 0).toFixed(2),
     );
     const totalOrders = orders.length;
@@ -401,7 +414,7 @@ export async function getAdminAnalytics(req, res, next) {
       series7d.push({
         label: dayFormatter.format(target),
         revenue: Number(
-          dayOrders.reduce((s, o) => s + (Number(o.total) || 0), 0).toFixed(2),
+          dayOrders.filter((o) => o.isPaid === true).reduce((s, o) => s + (Number(o.total) || 0), 0).toFixed(2),
         ),
         orders: dayOrders.length,
       });
@@ -423,7 +436,7 @@ export async function getAdminAnalytics(req, res, next) {
       series30d.push({
         label: `W${4 - w}`,
         revenue: Number(
-          weekOrders.reduce((s, o) => s + (Number(o.total) || 0), 0).toFixed(2),
+          weekOrders.filter((o) => o.isPaid === true).reduce((s, o) => s + (Number(o.total) || 0), 0).toFixed(2),
         ),
         orders: weekOrders.length,
       });
@@ -443,6 +456,7 @@ export async function getAdminAnalytics(req, res, next) {
     return res.status(200).json({
       data: {
         totalRevenue,
+        totalOrderValue,
         totalOrders,
         activeOrdersCount,
         dishesCount: dishes.length,
@@ -514,17 +528,25 @@ export async function updateAdminOrderStatus(req, res, next) {
     }
 
     const ref = db.collection('orders').doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) {
-      return res.status(404).json({
-        success: false,
-        message: 'រកមិនឃើញការកុម្ម៉ង់នេះទេ',
-      });
-    }
-
-    const prevStatus = snap.data().status;
-    const updatedAt = new Date().toISOString();
-    await ref.set({ status: nextStatus, updatedAt }, { merge: true });
+    const prevStatus = await db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists) throw orderError(404, 'Order not found');
+      const order = snap.data();
+      if (order.status === 'cancelled' && nextStatus !== 'cancelled') throw orderError(409, 'A cancelled order cannot be reopened');
+      if (order.status === 'completed' && nextStatus !== 'completed') throw orderError(409, 'A completed order cannot be reopened or restocked');
+      const restoreStock = nextStatus === 'cancelled' && order.stockReserved === true;
+      const items = restoreStock ? order.items || [] : [];
+      const dishRefs = items.map((item) => db.collection('dishes').doc(item.dishId));
+      const dishes = await Promise.all(dishRefs.map((dishRef) => transaction.get(dishRef)));
+      if (restoreStock) {
+        dishRefs.forEach((dishRef, index) => {
+          if (dishes[index].exists) transaction.update(dishRef, { stock: (Number(dishes[index].data().stock) || 0) + items[index].quantity });
+        });
+      }
+      transaction.update(ref, { status: nextStatus, updatedAt: new Date().toISOString(), ...(restoreStock ? { stockReserved: false } : {}) });
+      return order.status;
+    });
+    catalogCache.invalidate('dishes');
     const updatedSnap = await ref.get();
 
     await writeAuditLog(db, req, 'order.status', id, {

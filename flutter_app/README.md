@@ -2,6 +2,20 @@
 
 A new Flutter project.
 
+## Local backend
+
+The local backend in this workspace uses port `5001` (`backend/.env`). Start it
+before running Flutter, then run:
+
+```powershell
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5001/api
+```
+
+The local default is also `5001`; use `--dart-define=API_PORT=5000` if your
+backend uses another port, or set the full `API_BASE_URL`. Changing build-time
+configuration requires a full restart. Start a new checkout after restarting;
+older drafts without a checkout key cannot generate a secured payment QR.
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.

@@ -8,6 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed": "node src/scripts/seed.js",
+    "rotate-demo-passwords": "node src/scripts/rotate-demo-passwords.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

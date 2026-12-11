@@ -1,5 +1,5 @@
-import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_app/core/network/dio_client.dart';
 import 'package:flutter_app/features/auth/presentation/providers/customer_auth_provider.dart';
@@ -7,6 +7,7 @@ import 'package:flutter_app/features/cart/presentation/providers/cart_provider.d
 import 'package:flutter_app/features/orders/domain/entities/order_entity.dart';
 import 'package:flutter_app/features/orders/presentation/providers/orders_provider.dart';
 import 'package:flutter_app/features/checkout/domain/models/checkout_models.dart';
+import 'package:flutter_app/features/orders/data/order_submission.dart';
 
 class CheckoutNotifier extends Notifier<CheckoutState> {
   @override
@@ -18,7 +19,9 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
         address: ShippingAddress(
           name: user.name,
           phone: user.phone.isNotEmpty ? user.phone : '012 889 977',
-          street: user.address.isNotEmpty ? user.address : 'ផ្ទះលេខ ១២, ផ្លូវ ២៧១',
+          street: user.address.isNotEmpty
+              ? user.address
+              : 'ផ្ទះលេខ ១២, ផ្លូវ ២៧១',
           city: 'Phnom Penh',
         ),
       );
@@ -53,8 +56,13 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
     final total = (subtotal - discount + state.shippingOption.fee) > 0
         ? (subtotal - discount + state.shippingOption.fee)
         : 0.0;
-    final billNumber =
-        'PY-ORD-${DateTime.now().millisecondsSinceEpoch.toString().substring(9)}';
+    final random = Random.secure();
+    String secret() => List.generate(
+      32,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    final checkoutKey = secret();
+    final billNumber = 'PY-DRAFT-${checkoutKey.substring(0, 16)}';
 
     return OrderEntity(
       id: billNumber,
@@ -74,6 +82,9 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
       deliveryType: state.shippingOption.id == 'pickup' ? 'pickup' : 'delivery',
       notes: state.address.note,
       createdAt: DateTime.now(),
+      checkoutKey: checkoutKey,
+      guestAccessToken: secret(),
+      promoCode: promoCode,
     );
   }
 
@@ -86,114 +97,33 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
   }) async {
     state = state.copyWith(isSubmitting: true);
 
-    final customerAuth = ref.read(customerAuthProvider);
-    final customerName = (draftOrder.shippingAddress['name']?.toString().trim() ??
-        state.address.name.trim());
-    final phone = (draftOrder.shippingAddress['phone']?.toString().trim() ??
-        state.address.phone.trim());
-    final email = draftOrder.shippingAddress['email']?.toString().trim() ??
-        customerAuth.user?.email ??
-        '';
-    final city = (draftOrder.shippingAddress['city']?.toString().trim() ??
-        state.address.city.trim());
-    final street = (draftOrder.shippingAddress['street']?.toString().trim() ??
-        state.address.street.trim());
-    final isPickup = draftOrder.deliveryType == 'pickup';
-
-    final token = customerAuth.user?.token ?? '';
-    final payload = {
-      if (customerAuth.user?.id != null && customerAuth.user!.id.isNotEmpty)
-        'customer_id': customerAuth.user!.id,
-      'customerName': customerName,
-      'phone': phone,
-      'email': email,
-      'orderType': isPickup ? 'pickup' : 'delivery',
-      'deliveryDistrict': isPickup ? null : city,
-      'address': isPickup ? 'Central Kitchen Hub Pickup' : '$city, $street',
-      'notes': draftOrder.notes ?? state.address.note ?? '',
-      'paymentMethod': 'khqr',
-      'isPaid': true,
-      if (khqrString != null && khqrString.isNotEmpty) 'khqr_string': khqrString,
-      if (khqrMd5 != null && khqrMd5.isNotEmpty) 'khqr_md5': khqrMd5,
-      'items': draftOrder.items
-          .map((item) => {
-                'dishId': item.productId,
-                'name_km': item.name,
-                'name_en': item.name,
-                'price': item.price,
-                'quantity': item.quantity,
-                'image': item.image ?? '',
-              })
-          .toList(),
-      'subtotal': draftOrder.subtotal,
-      'deliveryFee': draftOrder.shippingFee,
-      'discount': draftOrder.discount,
-      'total': draftOrder.totalAmount,
-      if ((promoCode ?? state.promoCode) != null)
-        'promoCode': promoCode ?? state.promoCode,
-    };
-
-    final dio = ref.read(dioProvider);
-    final reqOptions = Options(
-      connectTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 12),
-      headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : null,
-    );
-
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        final response = await dio.post(
-          '/orders',
-          data: payload,
-          options: reqOptions,
-        );
-
-        if ((response.statusCode == 201 || response.statusCode == 200) &&
-            response.data is Map &&
-            response.data['data'] is Map) {
-          final orderData =
-              Map<String, dynamic>.from(response.data['data'] as Map);
-          final createdOrder = OrderEntity.fromJson(orderData).copyWith(
-            paymentStatus: PaymentStatus.paid,
-            khqrString: khqrString,
-            khqrMd5: khqrMd5,
-            paidAt: DateTime.now(),
-          );
-
-          ref.read(ordersProvider.notifier).addOrder(
-                createdOrder,
-                isSyncedToServer: true,
-              );
-          ref.read(cartProvider.notifier).clearCart();
-          state = state.copyWith(isSubmitting: false);
-          return createdOrder;
-        }
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('submitPaidOrder attempt ${attempt + 1} failed: $e');
-        }
-        if (attempt == 0) {
-          await Future<void>.delayed(const Duration(milliseconds: 500));
-        }
-      }
-    }
-
-    final fallbackPaid = draftOrder.copyWith(
-      paymentStatus: PaymentStatus.paid,
-      status: OrderStatus.preparing,
+    final pending = draftOrder.copyWith(
       khqrString: khqrString,
       khqrMd5: khqrMd5,
-      paidAt: DateTime.now(),
+      promoCode: promoCode ?? draftOrder.promoCode,
+      paymentStatus: PaymentStatus.unpaid,
+      serverConfirmed: false,
     );
-    ref.read(ordersProvider.notifier).addOrder(
-          fallbackPaid,
-          isSyncedToServer: false,
+    final orders = ref.read(ordersProvider.notifier);
+    // Keep a recoverable pending draft, never a locally invented paid order.
+    try {
+      await orders.addOrder(pending, isSyncedToServer: false);
+      final confirmed = await submitOrder(ref.read(dioProvider), pending);
+      await orders.replaceDraft(pending.id, confirmed);
+      if (confirmed.paymentStatus != PaymentStatus.paid ||
+          confirmed.status == OrderStatus.cancelled) {
+        throw StateError(
+          'The server has not confirmed payment for this order.',
         );
-    ref.read(cartProvider.notifier).clearCart();
-    state = state.copyWith(isSubmitting: false);
-    return fallbackPaid;
+      }
+      ref.read(cartProvider.notifier).clearCart();
+      return confirmed;
+    } finally {
+      state = state.copyWith(isSubmitting: false);
+    }
   }
 }
 
-final checkoutProvider =
-    NotifierProvider<CheckoutNotifier, CheckoutState>(CheckoutNotifier.new);
+final checkoutProvider = NotifierProvider<CheckoutNotifier, CheckoutState>(
+  CheckoutNotifier.new,
+);
