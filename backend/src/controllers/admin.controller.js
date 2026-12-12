@@ -533,17 +533,8 @@ export async function updateAdminOrderStatus(req, res, next) {
       if (!snap.exists) throw orderError(404, 'Order not found');
       const order = snap.data();
       if (order.status === 'cancelled' && nextStatus !== 'cancelled') throw orderError(409, 'A cancelled order cannot be reopened');
-      if (order.status === 'completed' && nextStatus !== 'completed') throw orderError(409, 'A completed order cannot be reopened or restocked');
-      const restoreStock = nextStatus === 'cancelled' && order.stockReserved === true;
-      const items = restoreStock ? order.items || [] : [];
-      const dishRefs = items.map((item) => db.collection('dishes').doc(item.dishId));
-      const dishes = await Promise.all(dishRefs.map((dishRef) => transaction.get(dishRef)));
-      if (restoreStock) {
-        dishRefs.forEach((dishRef, index) => {
-          if (dishes[index].exists) transaction.update(dishRef, { stock: (Number(dishes[index].data().stock) || 0) + items[index].quantity });
-        });
-      }
-      transaction.update(ref, { status: nextStatus, updatedAt: new Date().toISOString(), ...(restoreStock ? { stockReserved: false } : {}) });
+      if (order.status === 'completed' && nextStatus !== 'completed') throw orderError(409, 'A completed order cannot be reopened');
+      transaction.update(ref, { status: nextStatus, updatedAt: new Date().toISOString() });
       return order.status;
     });
     catalogCache.invalidate('dishes');
@@ -606,19 +597,12 @@ export async function createAdminDish(req, res, next) {
     const nameKm = String(body.name_km || '').trim().slice(0, 120);
     const nameEn = String(body.name_en || '').trim().slice(0, 120);
     const price = Number(body.price);
-    const stock = Math.round(Number(body.stock) || 0);
     const categoryId = String(body.category_id || '').trim().slice(0, 64);
 
     if (!nameKm || !nameEn || !Number.isFinite(price) || price <= 0 || price > 10000) {
       return res.status(400).json({
         success: false,
         message: 'Khmer name, English name, and valid price ($0.01–$10,000) are required',
-      });
-    }
-    if (stock < 0 || stock > 100000) {
-      return res.status(400).json({
-        success: false,
-        message: 'Stock must be between 0 and 100,000',
       });
     }
 
@@ -648,7 +632,6 @@ export async function createAdminDish(req, res, next) {
       desc_km: String(body.desc_km || '').trim().slice(0, 500),
       desc_en: String(body.desc_en || '').trim().slice(0, 500),
       price: Number(price.toFixed(2)),
-      stock,
       images,
       category_id: categoryId,
       featured: Boolean(body.featured),
@@ -716,17 +699,6 @@ export async function updateAdminDish(req, res, next) {
         });
       }
       updates.price = Number(price.toFixed(2));
-    }
-
-    if (body.stock !== undefined) {
-      const stock = Math.round(Number(body.stock));
-      if (!Number.isFinite(stock) || stock < 0 || stock > 100000) {
-        return res.status(400).json({
-          success: false,
-          message: 'Stock must be between 0 and 100,000',
-        });
-      }
-      updates.stock = stock;
     }
 
     if (body.category_id !== undefined) {

@@ -19,7 +19,7 @@ async function fixture(extra = {}) {
   catalogCache.invalidate();
   adminSessionCache.invalidate();
   const db = createMockFirestore({
-    dishes: { dish: { price: 5, stock: 10, name_en: 'Meal', category_id: 'food' } },
+    dishes: { dish: { price: 5, name_en: 'Meal', category_id: 'food' } },
     categories: { food: { name_en: 'Food', name_km: 'Food' } },
     admin_users: { admin: { role: 'super_admin', status: 'active', tokenVersion: 1 } },
     ...extra,
@@ -49,7 +49,7 @@ async function fixture(extra = {}) {
   return { db, request, order, payment, adminHeaders: { Authorization: `Bearer ${admin}` }, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-test('concurrent checkout retries create one order, spend payment once and reduce stock once', async () => {
+test('concurrent checkout retries create one order and spend payment once without inventory writes', async () => {
   const f = await fixture();
   try {
     const key = 'same-checkout-key-0001';
@@ -63,7 +63,7 @@ test('concurrent checkout retries create one order, spend payment once and reduc
     assert.equal(results[0].body.data.orderId, results[1].body.data.orderId);
     assert.ok(results.every((r) => r.body.data.isPaid));
     assert.equal((await f.db.collection('orders').get()).docs.length, 1);
-    assert.equal((await f.db.collection('dishes').doc('dish').get()).data().stock, 9);
+    assert.equal((await f.db.collection('dishes').doc('dish').get()).data().stock, undefined);
     const other = await f.order('other-checkout-key-0002', { khqr_md5: md5 });
     assert.equal(other.status, 403);
     const changed = await f.order(key, { khqr_md5: md5, phone: 'different' });
@@ -75,19 +75,19 @@ test('concurrent checkout retries create one order, spend payment once and reduc
   } finally { await f.close(); }
 });
 
-test('payment mismatch or unavailable stock cannot consume payment or partially write inventory', async () => {
+test('payment mismatch or missing dish cannot consume payment or create an order', async () => {
   const f = await fixture();
   try {
     const key = 'wrong-amount-key-0001';
     const md5 = await f.payment(key, 4100);
     assert.equal((await f.order(key, { khqr_md5: md5 })).body.code, 'PAYMENT_AMOUNT_MISMATCH');
     assert.equal((await f.db.collection('khqr_transactions').doc(md5).get()).data().usedForOrderId, null);
-    assert.equal((await f.db.collection('dishes').doc('dish').get()).data().stock, 10);
+    assert.equal((await f.db.collection('dishes').doc('dish').get()).data().stock, undefined);
     assert.equal((await f.order('unverified-key-0001', { khqr_md5: 'b'.repeat(32) })).body.code, 'PAYMENT_NOT_VERIFIED');
-    const paidKey = 'stock-failure-key-0001';
+    const paidKey = 'missing-dish-key-0001';
     const paidMd5 = await f.payment(paidKey);
-    await f.db.collection('dishes').doc('dish').update({ stock: 0 });
-    assert.equal((await f.order(paidKey, { khqr_md5: paidMd5 })).body.code, 'OUT_OF_STOCK');
+    await f.db.collection('dishes').doc('dish').delete();
+    assert.equal((await f.order(paidKey, { khqr_md5: paidMd5 })).status, 400);
     assert.equal((await f.db.collection('khqr_transactions').doc(paidMd5).get()).data().usedForOrderId, null);
     assert.equal((await f.db.collection('orders').get()).docs.length, 0);
   } finally { await f.close(); }
@@ -114,20 +114,28 @@ test('guest details require their secret; customer details require their own cus
   } finally { await f.close(); }
 });
 
-test('last item cannot be oversold; repeated cancellation restocks exactly once', async () => {
-  const f = await fixture({ dishes: { dish: { price: 5, stock: 1 } } });
+test('legacy zero stock does not limit orders and repeated cancellation does not modify dishes', async () => {
+  const original = { price: 5, stock: 0 };
+  const f = await fixture({ dishes: { dish: original } });
   try {
-    const results = await Promise.all([f.order('stock-checkout-key-01'), f.order('stock-checkout-key-02')]);
-    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
-    assert.equal((await f.db.collection('dishes').doc('dish').get()).data().stock, 0);
-    const id = results.find((r) => r.status === 201).body.data.orderId;
+    const results = await Promise.all([f.order('unlimited-checkout-01'), f.order('unlimited-checkout-02')]);
+    assert.ok(results.every((r) => r.status === 201));
+    assert.deepEqual((await f.db.collection('dishes').doc('dish').get()).data(), original);
+    const id = results[0].body.data.orderId;
+    const saved = (await f.db.collection('orders').doc(id).get()).data();
+    assert.equal(saved.stockReserved, undefined);
+    // Cancelling orders placed before stock removal must not mutate the menu either.
+    await f.db.collection('orders').doc(id).update({ stockReserved: true });
     const cancel = () => f.request(`/admin/orders/${id}/status`, 'PATCH', { status: 'cancelled' }, f.adminHeaders);
     const cancelled = await Promise.all([cancel(), cancel()]);
     assert.ok(cancelled.every((r) => r.status === 200));
-    assert.equal((await f.db.collection('dishes').doc('dish').get()).data().stock, 1);
+    assert.deepEqual((await f.db.collection('dishes').doc('dish').get()).data(), original);
     assert.equal((await f.request(`/admin/orders/${id}/status`, 'PATCH', { status: 'pending' }, f.adminHeaders)).status, 409);
-    const tooMany = await f.order('duplicate-dish-key-01', { items: [{ dishId: 'dish', quantity: 1 }, { dishId: 'dish', quantity: 1 }] });
-    assert.equal(tooMany.status, 409);
+    const multiple = await f.order('duplicate-dish-key-01', { items: [{ dishId: 'dish', quantity: 20 }, { dishId: 'dish', quantity: 20 }] });
+    assert.equal(multiple.status, 201);
+    assert.equal(multiple.body.data.items[0].quantity, 40);
+    const tooMany = await f.order('quantity-limit-key-01', { items: [{ dishId: 'dish', quantity: 30 }, { dishId: 'dish', quantity: 30 }] });
+    assert.equal(tooMany.status, 400);
   } finally { await f.close(); }
 });
 

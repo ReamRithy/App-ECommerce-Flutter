@@ -43,8 +43,8 @@ export async function createOrder(req, res, next) {
         if (saved.requestFingerprint !== requestFingerprint) throw orderError(409, 'This checkout key was already used for a different order', 'IDEMPOTENCY_CONFLICT');
         return { created: false, order: { id: orderId, ...saved } };
       }
-      // Read current prices and stock, never the catalog cache. All Firestore
-      // reads precede writes; payment, inventory and order commit together.
+      // Read current prices, never the catalog cache. All Firestore
+      // reads precede writes; payment and order commit together.
       const dishRefs = items.map(([id]) => db.collection('dishes').doc(id));
       const dishSnaps = await Promise.all(dishRefs.map((dishRef) => transaction.get(dishRef)));
       const promoSnap = promoCode ? await transaction.get(db.collection('promos').doc(promoCode)) : null;
@@ -55,10 +55,8 @@ export async function createOrder(req, res, next) {
         const snap = dishSnaps[index];
         if (!snap.exists) throw orderError(400, `Dish ${dishId} does not exist`);
         const dish = snap.data();
-        const stock = Number(dish.stock);
         const priceCents = Math.round(Number(dish.price) * 100);
         if (!Number.isFinite(priceCents) || priceCents < 1) throw orderError(400, 'Invalid catalog price');
-        if (!Number.isInteger(stock) || stock < quantity) throw orderError(409, `Insufficient stock for ${dish.name_en || dishId}`, 'OUT_OF_STOCK');
         subtotalCents += priceCents * quantity;
         return { dishId, name_km: dish.name_km || dish.name || '', name_en: dish.name_en || '', price: priceCents / 100, quantity, image: dish.images?.[0] || '' };
       });
@@ -92,9 +90,8 @@ export async function createOrder(req, res, next) {
         items: normalizedItems, subtotal: subtotalCents / 100, deliveryFee: deliveryCents / 100,
         discount: discountCents / 100, total: totalCents / 100, promoCode,
         khqr_string: body.khqr_string ? String(body.khqr_string).slice(0, 1024) : null,
-        khqr_md5: md5, paid_at: isPaid ? now : null, createdAt: now, stockReserved: true,
+        khqr_md5: md5, paid_at: isPaid ? now : null, createdAt: now,
       };
-      dishRefs.forEach((dishRef, index) => transaction.update(dishRef, { stock: Number(dishSnaps[index].data().stock) - items[index][1] }));
       if (paymentRef) transaction.update(paymentRef, { usedForOrderId: orderId, usedAt: now });
       transaction.set(ref, order);
       return { created: true, order: { id: orderId, ...order } };

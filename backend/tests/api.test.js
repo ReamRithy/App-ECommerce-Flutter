@@ -30,7 +30,6 @@ test('Phum Yeung Firebase Node.js API end-to-end contract', async () => {
         name_en: 'Special Fried Straw Frog Legs',
         description: 'ម្ហូបឆ្ងាញ់',
         price: 4.5,
-        stock: 10,
         images: ['/images/foods/frog.jpg'],
         category_id: 'specials',
         featured: true,

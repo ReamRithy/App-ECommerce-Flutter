@@ -241,13 +241,25 @@ export async function fetchDishes(): Promise<Dish[]> {
   return res.data;
 }
 
+export function resolveDishImageUrl(image: string): string {
+  return new URL(image, new URL(`${API_BASE_URL}/`, window.location.origin)).href;
+}
+
+export async function uploadDishImage(file: File): Promise<string> {
+  const res = await apiRequest<{ data: { url: string } }>('/admin/dish-images', {
+    method: 'POST',
+    headers: { 'Content-Type': file.type },
+    body: file,
+  });
+  return res.data.url;
+}
+
 export async function createDish(payload: {
   name_km: string;
   name_en: string;
   desc_km?: string;
   desc_en?: string;
   price: number;
-  stock: number;
   category_id: string;
   images: string[];
   featured: boolean;

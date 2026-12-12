@@ -9,7 +9,6 @@ class ProductDto {
   final String descKm;
   final String descEn;
   final double price;
-  final int stock;
   final List<String> images;
   final String categoryId;
   final bool isFeatured;
@@ -25,7 +24,6 @@ class ProductDto {
     required this.descKm,
     required this.descEn,
     required this.price,
-    required this.stock,
     required this.images,
     required this.categoryId,
     required this.isFeatured,
@@ -61,8 +59,6 @@ class ProductDto {
       descKm: json['desc_km']?.toString() ?? '',
       descEn: json['desc_en']?.toString() ?? '',
       price: (json['price'] as num?)?.toDouble() ?? 0.0,
-      stock: (json['stock'] as num?)?.toInt() ??
-          (json['inStock'] == false ? 0 : 50),
       images: rawImages,
       categoryId: json['category_id']?.toString() ??
           json['category']?.toString() ??
@@ -86,7 +82,6 @@ class ProductDto {
         'desc_km': descKm,
         'desc_en': descEn,
         'price': price,
-        'stock': stock,
         'images': images,
         'category_id': categoryId,
         'featured': isFeatured,
@@ -103,7 +98,6 @@ class ProductDto {
         descKm: descKm,
         descEn: descEn,
         price: price,
-        stock: stock,
         images: images,
         categoryId: categoryId,
         isFeatured: isFeatured,

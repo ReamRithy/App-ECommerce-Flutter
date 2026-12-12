@@ -41,23 +41,16 @@ class WishlistScreen extends ConsumerWidget {
     );
   }
 
-  void _addAllAvailableToCart(BuildContext context, WidgetRef ref, List<Product> wishlist) {
-    final available = wishlist.where((p) => !p.isOutOfStock).toList();
-    if (available.isEmpty) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('មុខម្ហូបទាំងអស់ក្នុងបញ្ជីអស់ស្តុកហើយ')),
-      );
-      return;
-    }
+  void _addAllToCart(BuildContext context, WidgetRef ref, List<Product> wishlist) {
+    if (wishlist.isEmpty) return;
     final cartNotifier = ref.read(cartProvider.notifier);
-    for (final product in available) {
+    for (final product in wishlist) {
       cartNotifier.addToCart(product);
     }
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('បានបន្ថែម ${available.length} មុខទៅក្នុងកន្ត្រកទំនិញ!'),
+        content: Text('បានបន្ថែម ${wishlist.length} មុខទៅក្នុងកន្ត្រកទំនិញ!'),
         backgroundColor: AppTheme.primaryColor,
         duration: const Duration(seconds: 2),
       ),
@@ -172,7 +165,7 @@ class WishlistScreen extends ConsumerWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        onPressed: () => _addAllAvailableToCart(context, ref, wishlist),
+                        onPressed: () => _addAllToCart(context, ref, wishlist),
                         icon: const Icon(Icons.add_shopping_cart_rounded, size: 16),
                         label: const Text(
                           'ដាក់ទាំងអស់ចូលកន្ត្រក',
@@ -194,22 +187,20 @@ class WishlistScreen extends ConsumerWidget {
                       return _WishlistItemCard(
                         product: product,
                         onOpenDetail: () => context.push('/product/${product.id}'),
-                        onAddToCart: product.isOutOfStock
-                            ? null
-                            : () {
-                                HapticFeedback.lightImpact();
-                                ref.read(cartProvider.notifier).addToCart(product);
-                                ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'បានបន្ថែម ${product.displayName} ទៅក្នុងកន្ត្រក',
-                                    ),
-                                    backgroundColor: AppTheme.primaryColor,
-                                    duration: const Duration(seconds: 1),
-                                  ),
-                                );
-                              },
+                        onAddToCart: () {
+                          HapticFeedback.lightImpact();
+                          ref.read(cartProvider.notifier).addToCart(product);
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'បានបន្ថែម ${product.displayName} ទៅក្នុងកន្ត្រក',
+                              ),
+                              backgroundColor: AppTheme.primaryColor,
+                              duration: const Duration(seconds: 1),
+                            ),
+                          );
+                        },
                         onRemove: () {
                           HapticFeedback.selectionClick();
                           wishlistNotifier.removeFromWishlist(product.id);
@@ -286,25 +277,6 @@ class _WishlistItemCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (product.isOutOfStock)
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Center(
-                        child: Text(
-                          'អស់ស្តុក',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
             const SizedBox(width: 12),
@@ -359,26 +331,6 @@ class _WishlistItemCard extends StatelessWidget {
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: product.isOutOfStock
-                          ? Colors.red.shade50
-                          : AppTheme.accentSubtle,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      product.isOutOfStock ? 'អស់ស្តុក' : 'មានស្រាប់ (${product.stock})',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.bold,
-                        color: product.isOutOfStock
-                            ? Colors.red.shade700
-                            : AppTheme.accentColor,
-                      ),
-                    ),
                   ),
                 ],
               ),

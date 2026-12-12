@@ -11,7 +11,6 @@ import 'package:flutter_app/shared/models/money.dart';
 import 'package:flutter_app/shared/widgets/app_back_button.dart';
 
 const Color _kDetailOrange = Color(0xFFF95620);
-const Color _kBadgeGreen = Color(0xFF16A34A);
 const Color _kSurfaceMuted = Color(0xFFF4F5F7);
 const Color _kTextDark = Color(0xFF1A1D26);
 const Color _kTextMuted = Color(0xFF8E95A2);
@@ -258,49 +257,10 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Availability Pill + Rating Pill
+                          // Rating
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 11, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: product.isOutOfStock
-                                      ? const Color(0xFFFEF2F2)
-                                      : const Color(0xFFECFDF3),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      product.isOutOfStock
-                                          ? Icons.error_outline_rounded
-                                          : Icons.verified_rounded,
-                                      color: product.isOutOfStock
-                                          ? const Color(0xFFDC2626)
-                                          : _kBadgeGreen,
-                                      size: 14,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      product.isOutOfStock
-                                          ? 'អស់ស្តុក'
-                                          : product.isFeatured
-                                              ? 'ម្ហូបពិសេស • មានស្រាប់'
-                                              : 'មានស្រាប់ (${product.stock})',
-                                      style: TextStyle(
-                                        color: product.isOutOfStock
-                                            ? const Color(0xFFDC2626)
-                                            : _kBadgeGreen,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 5),
@@ -981,13 +941,9 @@ class _ProductStickyActionBar extends StatelessWidget {
                           borderRadius: BorderRadius.circular(30),
                         ),
                       ),
-                      onPressed: product.isOutOfStock
-                          ? null
-                          : () => onAddToCart(quantity),
+                      onPressed: () => onAddToCart(quantity),
                       child: Text(
-                        product.isOutOfStock
-                            ? 'អស់ស្តុក'
-                            : 'បន្ថែមមុខម្ហូប  •  ${totalMoney.format(targetCurrency: Currency.usd)}',
+                        'បន្ថែមមុខម្ហូប  •  ${totalMoney.format(targetCurrency: Currency.usd)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

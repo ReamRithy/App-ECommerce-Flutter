@@ -75,7 +75,6 @@ const product = Product(
   name: 'Meal',
   description: '',
   price: 5,
-  stock: 10,
   images: [],
   categoryId: 'food',
 );

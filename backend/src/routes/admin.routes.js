@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { raw, Router } from 'express';
+import { MAX_DISH_IMAGE_BYTES, uploadDishImage } from '../controllers/dish-image.controller.js';
 import {
   adminLogin,
   adminLogout,
@@ -62,6 +63,7 @@ router.patch(
 );
 
 // Catalog (all staff can create/edit; only manager/super_admin can delete)
+router.post('/dish-images', raw({ type: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], limit: MAX_DISH_IMAGE_BYTES }), uploadDishImage);
 router.post('/dishes', createAdminDish);
 router.put('/dishes/:id', updateAdminDish);
 router.delete('/dishes/:id', requireRole('super_admin', 'manager'), deleteAdminDish);

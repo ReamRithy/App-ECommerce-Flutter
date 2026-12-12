@@ -17,6 +17,7 @@ backend/.env.local
 backend/.env.*.local
 backend/serviceAccountKey.json
 backend/.local/
+backend/public/images/uploads/
 **/*firebase-adminsdk*.json
 
 # Flutter & Dart

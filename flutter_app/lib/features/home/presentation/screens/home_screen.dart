@@ -1156,25 +1156,6 @@ class _ReferenceDishCard extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  if (product.isOutOfStock)
-                    Positioned.fill(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'អស់ស្តុក',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -1229,33 +1210,29 @@ class _ReferenceDishCard extends ConsumerWidget {
                   ),
                 ),
                 InkWell(
-                  onTap: product.isOutOfStock
-                      ? null
-                      : () {
-                          HapticFeedback.lightImpact();
-                          ref.read(cartProvider.notifier).addToCart(product);
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក'),
-                              backgroundColor: _kAccentOrange,
-                              duration: const Duration(seconds: 1),
-                            ),
-                          );
-                        },
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    ref.read(cartProvider.notifier).addToCart(product);
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក'),
+                        backgroundColor: _kAccentOrange,
+                        duration: const Duration(seconds: 1),
+                      ),
+                    );
+                  },
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
-                      color: product.isOutOfStock
-                          ? Colors.grey.shade200
-                          : _kAccentOrange.withValues(alpha: 0.12),
+                      color: _kAccentOrange.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(
                       Icons.add_rounded,
                       size: 16,
-                      color: product.isOutOfStock ? _kTextSecondary : _kAccentOrange,
+                      color: _kAccentOrange,
                     ),
                   ),
                 ),

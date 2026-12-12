@@ -16,6 +16,9 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
+        '/images': {
+          target: `http://127.0.0.1:${backendPort}`,
+        },
         '/api': {
           target: `http://127.0.0.1:${backendPort}`,
         },

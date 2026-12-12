@@ -70,7 +70,7 @@ class ProductCard extends ConsumerWidget {
                       ),
                     ),
 
-                    if (product.isFeatured && !product.isOutOfStock)
+                    if (product.isFeatured)
                       Positioned(
                         top: 7,
                         left: 7,
@@ -122,25 +122,6 @@ class ProductCard extends ConsumerWidget {
                       ),
                     ),
 
-                    if (product.isOutOfStock)
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Center(
-                            child: Text(
-                              'អស់ស្តុក',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -225,36 +206,32 @@ class ProductCard extends ConsumerWidget {
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(18),
-                    onTap: product.isOutOfStock
-                        ? null
-                        : () {
-                            HapticFeedback.lightImpact();
-                            ref.read(cartProvider.notifier).addToCart(product);
-                            ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក'),
-                                backgroundColor: _coralOrange,
-                                duration: const Duration(seconds: 1),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            );
-                          },
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      ref.read(cartProvider.notifier).addToCart(product);
+                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('បានបញ្ចូល ${product.displayName} ទៅកន្ត្រក'),
+                          backgroundColor: _coralOrange,
+                          duration: const Duration(seconds: 1),
+                          behavior: SnackBarBehavior.floating,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      );
+                    },
                     child: Container(
                       width: 32,
                       height: 32,
                       decoration: BoxDecoration(
-                        color: product.isOutOfStock
-                            ? Colors.grey.shade200
-                            : const Color(0xFFFFF4ED),
+                        color: const Color(0xFFFFF4ED),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
                         Icons.add_rounded,
-                        color: product.isOutOfStock ? _textMuted : _coralOrange,
+                        color: _coralOrange,
                         size: 19,
                       ),
                     ),

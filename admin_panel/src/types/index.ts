@@ -45,7 +45,6 @@ export interface Dish {
   desc_km: string;
   desc_en: string;
   price: number;
-  stock: number;
   images: string[];
   category_id: string;
   featured: boolean;

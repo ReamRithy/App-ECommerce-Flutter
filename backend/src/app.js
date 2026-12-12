@@ -13,10 +13,11 @@ import promoRoutes from './routes/promo.routes.js';
 
 const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
-export function createApp({ dbProvider = getDb } = {}) {
+export function createApp({ dbProvider = getDb, imageDirectory = path.resolve(process.cwd(), 'public/images') } = {}) {
   const app = express();
 
   app.locals.getDb = dbProvider;
+  app.locals.imageDirectory = imageDirectory;
 
   if (env.nodeEnv === 'production') {
     app.set('trust proxy', 1);
@@ -50,7 +51,7 @@ export function createApp({ dbProvider = getDb } = {}) {
 
   app.use(
     '/images',
-    express.static(path.resolve(process.cwd(), 'public/images')),
+    express.static(imageDirectory),
   );
 
   app.get('/api/health', (_req, res) => {

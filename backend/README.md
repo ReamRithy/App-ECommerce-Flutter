@@ -59,10 +59,9 @@ static const String cloudApiBaseUrl = 'https://<your-render-service>.onrender.co
   the payment or fetch `/orders/:id`. An order ID alone never grants access.
 - Authenticated customers use their Bearer token for all checkout requests.
   Verified payments are bound to that customer/guest and that checkout.
-- Payment references, current stock and the order are committed atomically.
-  Failed validation consumes neither payment nor stock. Retries return the
-  original order. New orders reserve stock; cancelling an unfulfilled order
-  restores that stock once. Completed/cancelled orders cannot be reopened.
+- Payment references and the order are committed atomically. Failed validation
+  does not consume payment. Retries return the original order. Menu dishes have
+  no stock limits. Completed/cancelled orders cannot be reopened.
 - Legacy guest orders without an access token are visible only through the
   authenticated admin API; their public detail endpoint is intentionally closed.
 
@@ -79,6 +78,13 @@ Each affected account receives a different generated password, saved locally in
 revoked. Keep this credential file private.
 
 ### Endpoints
+
+Dish images can be uploaded with `POST /api/admin/dish-images` (admin session and
+CSRF required), sending the image bytes with their image Content-Type. JPG, PNG,
+WebP and GIF files up to 5 MB are supported. The returned `/images/uploads/...`
+URL can be saved in a dish's `images` array. Files are stored in
+`backend/public/images/uploads`; keep this directory on persistent storage in
+hosted deployments and route `/images` to the backend alongside `/api`.
 
 - `GET /api/health`
 - `POST /api/auth/customer/register`

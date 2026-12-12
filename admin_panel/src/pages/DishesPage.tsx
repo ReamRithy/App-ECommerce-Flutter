@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Edit3, Plus, Search, Star, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Edit3, Plus, Search, Star, Trash2, Upload } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { EmptyState, ErrorState, TableSkeleton } from '../components/ui/StateViews';
 import { useAuth } from '../context/AuthContext';
@@ -10,7 +10,9 @@ import {
   deleteDish,
   fetchCategories,
   fetchDishes,
+  resolveDishImageUrl,
   updateDish,
+  uploadDishImage,
 } from '../services/api';
 import type { Category, Dish } from '../types';
 
@@ -20,9 +22,8 @@ const EMPTY_FORM = {
   desc_km: '',
   desc_en: '',
   price: '4.50',
-  stock: '25',
   category_id: 'specials',
-  image: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=700&q=80',
+  image: '',
   featured: true,
 };
 
@@ -40,6 +41,10 @@ export function DishesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDish, setEditingDish] = useState<Dish | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState('');
+  const [imageError, setImageError] = useState('');
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<Dish | null>(null);
 
   const { pushToast } = useToast();
@@ -65,6 +70,28 @@ export function DishesPage() {
     void loadData();
   }, []);
 
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview('');
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
+
+  const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+      setImageError('Choose a JPG, PNG, WebP or GIF image up to 5 MB.');
+      return;
+    }
+    setImageError('');
+    setImageFile(file);
+  };
+
   const categoryNameMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c.name_en])),
     [categories],
@@ -83,6 +110,8 @@ export function DishesPage() {
   }, [dishes, catFilter, search]);
 
   const openCreate = () => {
+    setImageFile(null);
+    setImageError('');
     setEditingDish(null);
     setForm({
       ...EMPTY_FORM,
@@ -92,6 +121,8 @@ export function DishesPage() {
   };
 
   const openEdit = (dish: Dish) => {
+    setImageFile(null);
+    setImageError('');
     setEditingDish(dish);
     setForm({
       name_km: dish.name_km,
@@ -99,7 +130,6 @@ export function DishesPage() {
       desc_km: dish.desc_km || '',
       desc_en: dish.desc_en || '',
       price: String(dish.price),
-      stock: String(dish.stock),
       category_id: dish.category_id,
       image: dish.images?.[0] || EMPTY_FORM.image,
       featured: dish.featured,
@@ -110,7 +140,6 @@ export function DishesPage() {
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     const price = Math.max(0.5, Number(form.price) || 0);
-    const stock = Math.max(0, Math.round(Number(form.stock) || 0));
 
     if (!form.name_km.trim() || !form.name_en.trim()) {
       pushToast({
@@ -121,8 +150,16 @@ export function DishesPage() {
       return;
     }
 
+    if (!imageFile && !form.image.trim()) {
+      setImageError('Please choose an image from your device or enter an image URL.');
+      return;
+    }
+
     setSaving(true);
     try {
+      const image = imageFile ? await uploadDishImage(imageFile) : form.image.trim();
+      setForm((current) => ({ ...current, image }));
+      setImageFile(null);
       if (editingDish) {
         const updated = await updateDish(editingDish.id, {
           name_km: form.name_km.trim(),
@@ -130,9 +167,8 @@ export function DishesPage() {
           desc_km: form.desc_km.trim(),
           desc_en: form.desc_en.trim(),
           price,
-          stock,
           category_id: form.category_id,
-          images: [form.image.trim() || EMPTY_FORM.image],
+          images: [image],
           featured: form.featured,
         });
         setDishes((prev) =>
@@ -146,9 +182,8 @@ export function DishesPage() {
           desc_km: form.desc_km.trim(),
           desc_en: form.desc_en.trim(),
           price,
-          stock,
           category_id: form.category_id,
-          images: [form.image.trim() || EMPTY_FORM.image],
+          images: [image],
           featured: form.featured,
         });
         setDishes((prev) => [created, ...prev]);
@@ -282,7 +317,6 @@ export function DishesPage() {
                 <th>Dish</th>
                 <th>Category</th>
                 <th>Price (USD / KHR)</th>
-                <th>Stock</th>
                 <th>Rating</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -293,7 +327,7 @@ export function DishesPage() {
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <img
-                        src={dish.images?.[0]}
+                        src={dish.images?.[0] ? resolveDishImageUrl(dish.images[0]) : undefined}
                         alt={dish.name_en}
                         style={{
                           width: 48,
@@ -329,15 +363,6 @@ export function DishesPage() {
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                       {formatKHR(dish.price)}
                     </div>
-                  </td>
-                  <td>
-                    <span
-                      className={`badge ${
-                        dish.stock <= 10 ? 'badge-warning' : 'badge-success'
-                      } tabular-nums`}
-                    >
-                      {dish.stock} left
-                    </span>
                   </td>
                   <td className="tabular-nums">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -379,97 +404,120 @@ export function DishesPage() {
         open={modalOpen}
         title={editingDish ? 'Edit Dish' : 'Add New Dish'}
         subtitle="Changes write directly to Firestore & refresh the Flutter storefront"
-        onClose={() => setModalOpen(false)}
+        onClose={() => { if (!saving) setModalOpen(false); }}
       >
         <form onSubmit={(e) => void handleSave(e)} style={{ display: 'grid', gap: 14 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'grid', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="field">
+                <label className="field-label">Khmer Name</label>
+                <input
+                  className="input"
+                  value={form.name_km}
+                  onChange={(e) => setForm({ ...form, name_km: e.target.value })}
+                  placeholder="ឧ. អាម៉ុកត្រី"
+                />
+              </div>
+              <div className="field">
+                <label className="field-label">English Name</label>
+                <input
+                  className="input"
+                  value={form.name_en}
+                  onChange={(e) => setForm({ ...form, name_en: e.target.value })}
+                  placeholder="e.g. Fish Amok"
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="field">
+                <label className="field-label">Price (USD)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.1"
+                  className="input tabular-nums"
+                  value={form.price}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })}
+                />
+                <span className="field-hint tabular-nums">
+                  {formatKHR(Number(form.price) || 0)}
+                </span>
+              </div>
+              <div className="field">
+                <label className="field-label">Category</label>
+                <select
+                  className="select"
+                  value={form.category_id}
+                  onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name_en}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div className="field">
-              <label className="field-label">Khmer Name</label>
+              <label className="field-label" htmlFor="dish-image-file">Dish Image</label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                {imagePreview && (
+                  <img src={imagePreview} alt="Selected dish preview" style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 10 }} />
+                )}
+                <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
+                  <input
+                    id="dish-image-file"
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    hidden
+                    onChange={handleImageChange}
+                  />
+                  <button type="button" className="btn btn-secondary" onClick={() => imageInputRef.current?.click()}>
+                    <Upload size={16} />
+                    {imageFile ? 'Change Image' : 'Choose from Device'}
+                  </button>
+                  <span className="field-hint">JPG, PNG, WebP or GIF · Maximum 5 MB</span>
+                </div>
+              </div>
+              {imageFile && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <span className="field-hint" style={{ overflowWrap: 'anywhere' }}>{imageFile.name}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setImageFile(null); setImageError(''); }}>Remove</button>
+                </div>
+              )}
+              {imageError && <span role="alert">{imageError}</span>}
+              <label className="field-label" htmlFor="dish-image-url" style={{ marginTop: 8 }}>Or use Image URL</label>
               <input
+                id="dish-image-url"
                 className="input"
-                value={form.name_km}
-                onChange={(e) => setForm({ ...form, name_km: e.target.value })}
-                placeholder="ឧ. អាម៉ុកត្រី"
+                placeholder="Paste an image URL"
+                value={form.image}
+                disabled={Boolean(imageFile) || saving}
+                onChange={(e) => { setForm({ ...form, image: e.target.value }); setImageError(''); }}
               />
             </div>
-            <div className="field">
-              <label className="field-label">English Name</label>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
               <input
-                className="input"
-                value={form.name_en}
-                onChange={(e) => setForm({ ...form, name_en: e.target.value })}
-                placeholder="e.g. Fish Amok"
+                type="checkbox"
+                checked={form.featured}
+                onChange={(e) => setForm({ ...form, featured: e.target.checked })}
               />
-            </div>
-          </div>
+              Feature on restaurant home screen
+            </label>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-            <div className="field">
-              <label className="field-label">Price (USD)</label>
-              <input
-                type="number"
-                step="0.05"
-                min="0.1"
-                className="input tabular-nums"
-                value={form.price}
-                onChange={(e) => setForm({ ...form, price: e.target.value })}
-              />
-              <span className="field-hint tabular-nums">
-                {formatKHR(Number(form.price) || 0)}
-              </span>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving ? 'Saving...' : editingDish ? 'Save Changes' : 'Create Dish'}
+              </button>
             </div>
-            <div className="field">
-              <label className="field-label">Stock</label>
-              <input
-                type="number"
-                min="0"
-                className="input tabular-nums"
-                value={form.stock}
-                onChange={(e) => setForm({ ...form, stock: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label className="field-label">Category</label>
-              <select
-                className="select"
-                value={form.category_id}
-                onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name_en}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="field">
-            <label className="field-label">Image URL</label>
-            <input
-              className="input"
-              value={form.image}
-              onChange={(e) => setForm({ ...form, image: e.target.value })}
-            />
-          </div>
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={form.featured}
-              onChange={(e) => setForm({ ...form, featured: e.target.checked })}
-            />
-            Feature on restaurant home screen
-          </label>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
-            <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving...' : editingDish ? 'Save Changes' : 'Create Dish'}
-            </button>
-          </div>
+          </fieldset>
         </form>
       </Modal>
 

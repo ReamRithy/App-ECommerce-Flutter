@@ -43,7 +43,7 @@ const COMMANDS: CommandItem[] = [
   {
     id: 'dishes',
     label: 'Menu & Dishes',
-    hint: 'Add, edit or toggle dish stock',
+    hint: 'Add or edit dishes and images',
     path: '/dishes',
     roles: ['super_admin', 'manager', 'staff'],
     icon: UtensilsCrossed,
